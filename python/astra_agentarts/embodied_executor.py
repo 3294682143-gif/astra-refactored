@@ -63,6 +63,9 @@ class ExecutorResult:
     events: list[dict] = field(default_factory=list)
     defects: list[str] = field(default_factory=list)
     distill: dict | None = None
+    rsi_reused: str | None = None  # frozen skill name when zero-planner reuse fired
+    images_returned: int = 0       # on-demand vs full-return vision accounting
+    arms_homed: bool | None = None
 
 
 def _parse_action(text: str) -> dict | None:
@@ -120,13 +123,51 @@ def validate_monotonic_repair(repair: dict | None, *, has_witness_defect: bool) 
 class EmbodiedExecutor:
     def __init__(self, service: ZygosEmbodiedMcpService | None = None, planner=None, *,
                  max_cells: int = 24, max_prechecks: int = 32, max_r0_revisions: int = 1,
-                 distill_on_success: bool = False):
+                 distill_on_success: bool = False, r0_enabled: bool = True,
+                 dag_verify_enabled: bool = True, rsi_reuse: bool = False):
         self.service = service or ZygosEmbodiedMcpService()
         self.planner = planner
         self.max_cells = max(1, min(40, max_cells))
         self.max_prechecks = max(0, min(64, max_prechecks))
         self.max_r0_revisions = max_r0_revisions
         self.distill_on_success = distill_on_success
+        self.r0_enabled = r0_enabled
+        self.dag_verify_enabled = dag_verify_enabled
+        self.rsi_reuse = rsi_reuse
+
+    def _try_rsi_reuse(self, task_family: str, session: str, seed: int, task: str,
+                       events: list[dict]) -> ExecutorResult | None:
+        """Frozen RSI skill reuse: zero planner calls when a certified skill matches.
+
+        The frozen program is executed through the same sandbox + environment
+        verdict; a failed reuse honestly falls back to the planning loop.
+        """
+        from python.astra_embodied import rsi_distiller
+
+        if not rsi_distiller.SKILLS_DIR.is_dir():
+            return None
+        for card in sorted(rsi_distiller.SKILLS_DIR.glob("*.json")):
+            meta = json.loads(card.read_text(encoding="utf-8"))
+            if meta.get("task_family") != task_family or not meta.get("admitted"):
+                continue
+            skill_code = (rsi_distiller.SKILLS_DIR / f"{meta['skill_name']}.py").read_text(encoding="utf-8")
+            # Reuse runs in its OWN session: a failed reuse must not mutate the
+            # scene that the planning fallback is about to operate on.
+            reuse_session = f"{session}:rsi-reuse"
+            outcome = self.service.call("embodied_python_cell", {
+                "session_id": reuse_session, "code": skill_code + "\nrun(robo)",
+                "task_family": task_family, "seed": seed,
+            })
+            verification = self.service.call("embodied_verify_scene", {"session_id": reuse_session})
+            open_obligations = verification.get("open_obligations", [])
+            solved = not open_obligations and verification.get("judge", {}).get("solved") is True
+            events.append({"kind": "RSI_REUSE", "skill": meta["skill_name"], "solved": solved})
+            if solved:
+                return ExecutorResult("SOLVED", [], 1, 0, 0, False, events, [], None,
+                                      rsi_reused=meta["skill_name"])
+            # Honest fallback: the reused skill did not close the scene.
+            return None
+        return None
 
     def solve(self, task: str, *, session_id: str = "run-1", task_family: str = "stack_blocks",
               seed: int = 0) -> ExecutorResult:
@@ -139,10 +180,17 @@ class EmbodiedExecutor:
         def event(kind, data):
             events.append({"kind": kind, **data})
 
+        # RSI first: a certified frozen skill solves with zero planner calls.
+        if self.rsi_reuse:
+            reused = self._try_rsi_reuse(task_family, session_id, seed, task, events)
+            if reused is not None:
+                return reused
+
         # M1: obligation DAG.
         event("CONTRACT", {"task": task, "obligations": list(OBLIGATIONS), "version": 1})
         # R0: three isolated reviewers, at most one revision by default.
-        for revision in range(self.max_r0_revisions + 1):
+        # Ablation-NoR0: the panel is skipped entirely.
+        for revision in (range(self.max_r0_revisions + 1) if self.r0_enabled else []):
             issues = False
             for role, prompt in R0_PROMPTS.items():
                 reply = self.planner.generate(role=role, prompt=prompt,
@@ -210,6 +258,7 @@ class EmbodiedExecutor:
                 })
                 cells += 1
                 observations.append(outcome)
+                result.images_returned += len(outcome.get("images", []) or [])
                 event("PYTHON_CELL", {"cell": cells, "refused": outcome.get("refused"),
                                       "outcome": outcome.get("outcome"), "env_steps": outcome.get("env_steps")})
                 event("MOTION_RECEIPT", {"cell": cells, "solved": outcome.get("solved")})
@@ -225,11 +274,18 @@ class EmbodiedExecutor:
                 continue
             if kind == "finish":
                 verification = self.service.call("embodied_verify_scene", {"session_id": session_id})
-                open_obligations = verification.get("open_obligations", [])
-                if not open_obligations and verification.get("judge", {}).get("solved") is True:
-                    final_status = "SOLVED"
+                judge = verification.get("judge", {})
+                result.arms_homed = judge.get("arms_homed")
+                if self.dag_verify_enabled:
+                    open_obligations = verification.get("open_obligations", [])
+                    final_status = "SOLVED" if not open_obligations and judge.get("solved") is True else "WITHHELD"
                 else:
-                    final_status = "WITHHELD"
+                    # Ablation-NoDAG: placements only, no obligation/homing gate.
+                    placements = judge.get("placements", [])
+                    placements_ok = bool(placements) and all(p["closed"] for p in placements)
+                    final_status = "SOLVED" if placements_ok else "WITHHELD"
+                    if placements_ok:
+                        verification = {**verification, "open_obligations": []}
                 break
             if kind == "unsolved":
                 final_status = "WITHHELD"

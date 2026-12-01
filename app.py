@@ -47,6 +47,22 @@ _FULL_ARCH_PROFILE: dict[str, Any] = {
     "policy": "BEST_EFFORT",
 }
 
+# AgentArts sync HTTP often dies around a few minutes (524). Default to a
+# still-formal Host+Node profile that finishes simple problems under ~2 min.
+# Set ASTRA_PROFILE=full to restore the 使用说明 full-arch budgets.
+_CLOUD_SAFE_TS_PROFILE: dict[str, Any] = {
+    "max_model_calls": 48,
+    "max_work_units": 12,
+    "max_effects": 2,
+    "max_reviews": 1,
+    "max_method_loads": 2,
+    "max_repairs": 1,
+    "max_consensus": 2,
+    "max_r0": 0,
+    "problem_seconds": 600.0,
+    "policy": "BEST_EFFORT",
+}
+
 _ENV_BUDGET_MAP = {
     "max_model_calls": "ASTRA_MAX_MODEL_CALLS",
     "max_work_units": "ASTRA_MAX_WORK_UNITS",
@@ -113,9 +129,16 @@ def _env_float(name: str, default: float) -> float:
     return value
 
 
+def _active_base_profile() -> dict[str, Any]:
+    profile = (os.environ.get("ASTRA_PROFILE") or "cloud").strip().lower()
+    if profile in {"full", "full-arch", "evaluation", "eval"}:
+        return dict(_FULL_ARCH_PROFILE)
+    return dict(_CLOUD_SAFE_TS_PROFILE)
+
+
 def _profile_defaults() -> dict[str, Any]:
-    """Merge 使用说明 full-arch profile with optional ASTRA_* env overrides."""
-    base = dict(_FULL_ARCH_PROFILE)
+    """Merge base profile with optional ASTRA_* env overrides."""
+    base = _active_base_profile()
     for key, env_name in _ENV_BUDGET_MAP.items():
         if key == "problem_seconds":
             base[key] = _env_float(env_name, float(base[key]))
@@ -139,7 +162,15 @@ def _bounded_seconds(raw: Any, default: float) -> float:
 
 def _ts_min_problem_seconds() -> float:
     """Floor for formal TS. Too-short budgets end as OUTCOME_UNKNOWN → Unsolved."""
-    return min(max(_env_float("ASTRA_TS_MIN_PROBLEM_SECONDS", 600.0), 60.0), 1200.0)
+    default_floor = 180.0
+    if (os.environ.get("ASTRA_PROFILE") or "cloud").strip().lower() in {
+        "full",
+        "full-arch",
+        "evaluation",
+        "eval",
+    }:
+        default_floor = 600.0
+    return min(max(_env_float("ASTRA_TS_MIN_PROBLEM_SECONDS", default_floor), 60.0), 1200.0)
 
 
 def _agent_kwargs(payload: Mapping[str, Any], engine: str) -> dict[str, Any]:
