@@ -1,0 +1,31 @@
+{
+  "name": "zygos-embodied-mcp",
+  "version": "0.2.0",
+  "protocol": "streamableHttp",
+  "transport": {
+    "url": "http://127.0.0.1:8765/mcp/",
+    "stateless": true,
+    "jsonResponse": true,
+    "notes": "Production: register the cloud/host URL in AgentArts MCP Gateway; local sandbox uses ASGI tests (no sockets)."
+  },
+  "auth": {
+    "inbound": "api_key",
+    "apiKeyEnv": "MCP_GATEWAY_API_KEY",
+    "header": "X-Api-Key"
+  },
+  "rateLimit": {"requestsPerMinute": 120, "burst": 20},
+  "tools": [
+    {"name": "embodied_observe", "cacheable": true, "readOnlyHint": true, "evidenceTier": "SENSOR_VERIFIED"},
+    {"name": "embodied_kinematic_precheck", "cacheable": true, "readOnlyHint": true, "evidenceTier": "EXACT_KINEMATIC"},
+    {"name": "embodied_python_cell", "cacheable": false, "destructiveHint": true, "note": "stateful physical execution; OUTCOME_UNKNOWN latches, no replay"},
+    {"name": "embodied_verify_scene", "cacheable": false, "readOnlyHint": true},
+    {"name": "embodied_distill_skill", "cacheable": false, "destructiveHint": true},
+    {"name": "embodied_finish", "cacheable": false, "note": "forces WITHHELD when any required obligation is open"},
+    {"name": "zygos_math_asset", "cacheable": true, "readOnlyHint": true, "evidenceTier": "EXACT_FOR_INPUT"}
+  ],
+  "rag": {
+    "obsBucket": "obs-zygos-embodied-kb",
+    "corpus": ["arx5_workspace_safety", "gripper_force_and_grasp", "perception_and_occlusion", "recovery_and_homing_rules"],
+    "retrieval": {"mode": "hybrid", "rerank": true, "topK": 3, "featureTags": ["dualArmCoord", "precisionInsertion", "articulatedOrPush", "multiTargetLongHorizon", "occlusionOrAmbiguity", "mathLogicHybrid"]}
+  }
+}
