@@ -760,6 +760,28 @@ def download_asset(request: Request) -> Response:
     )
 
 
+def get_run_frame(request: Request) -> Response:
+    """具身相机帧只读接口：runs/{run_id}/frames/{frame_id}.png（L3 产物安全读取）。
+
+    供 RobotViewportPanel 实时视口与离线时间胶囊回放按需拉取；run_id/frame_id
+    仅允许安全文件名片段，任何路径段/穿越一律 400，缺失返回 404。
+    """
+    import re
+
+    store: Store = request.app.state.store
+    run_id = request.path_params["run_id"]
+    frame_id = request.path_params["frame_id"]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", run_id) or not re.fullmatch(r"[A-Za-z0-9_.-]+", frame_id):
+        raise HTTPException(status_code=400, detail="invalid run/frame id")
+    try:
+        target = store.safe_join(f"runs/{run_id}/frames/{frame_id}.png")
+    except PathTraversalError as exc:
+        raise HTTPException(status_code=400, detail="unsafe frame path") from exc
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="frame not found")
+    return FileResponse(path=str(target), media_type="image/png")
+
+
 def favicon(request: Request) -> Response:
     """返回网站图标，优先寻找静态目录的 favicon.ico，缺省返回极简 SVG 图标。"""
     web_dist: Path | None = request.app.state.web_dist
@@ -854,6 +876,7 @@ def create_app(
         Route("/api/runs/{run_id}", get_run, methods=["GET"]),
         Route("/api/runs/{run_id}/workspace", get_workspace, methods=["GET"]),
         Route("/api/runs/{run_id}/evidence/{evidence_id:path}", get_evidence, methods=["GET"]),
+        Route("/api/runs/{run_id}/frames/{frame_id}", get_run_frame, methods=["GET"]),
         Route("/api/runs/{run_id}/recovery", get_recovery, methods=["GET"]),
         Route("/api/runs/{run_id}/resume", resume_run, methods=["POST"]),
         Route("/api/runs/{run_id}/events", sse_events, methods=["GET"]),

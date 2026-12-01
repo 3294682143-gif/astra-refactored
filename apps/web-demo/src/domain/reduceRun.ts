@@ -135,6 +135,15 @@ export const KNOWN_EVENT_KINDS: ReadonlySet<string> = new Set<string>([
   "FINAL",
   "RESULT",
 
+  // 具身治理事件（v1.5-embodied-agentarts，SessionLog __chain 链式哈希）
+  "R0_REVIEW",
+  "PERCEPTION_FRAME",
+  "PYTHON_CELL",
+  "KINEMATIC_CHECK",
+  "MOTION_RECEIPT",
+  "RSI_DISTILL",
+  "RSI_REUSE",
+
   // 真实 Host 观测事件（python/astra_bridge/agent_host.py 的 observer 原样下发）
   "model_dispatched",
   "model_returned",
