@@ -1,7 +1,7 @@
-# AgentArts runtime config for Zygos / Astra math core
+# AgentArts runtime — Zygos / Astra formal TS flow
 # region must be cn-southwest-2
 
-agent_name: math-agent
+agent_name: zygos-math
 entrypoint: app:app
 region: cn-southwest-2
 dependency_file: requirements-agentarts.txt
@@ -17,9 +17,27 @@ environment_variables:
     value: "8080"
   - key: ASTRA_SOLVER_ENGINE
     value: "ts"
+  - key: ASTRA_MAX_MODEL_CALLS
+    value: "200"
+  - key: ASTRA_MAX_WORK_UNITS
+    value: "64"
+  - key: ASTRA_MAX_EFFECTS
+    value: "2"
+  - key: ASTRA_MAX_REVIEWS
+    value: "2"
+  - key: ASTRA_MAX_METHOD_LOADS
+    value: "2"
+  - key: ASTRA_MAX_REPAIRS
+    value: "3"
+  - key: ASTRA_MAX_CONSENSUS
+    value: "8"
+  - key: ASTRA_MAX_R0
+    value: "1"
+  - key: ASTRA_PROBLEM_SECONDS
+    value: "1200"
 
 swr_config:
   organization: agentarts-cnso2-705eeeb0-org
-  repository: math-agent
+  repository: zygos-math
   organization_auto_create: true
   repository_auto_create: true

@@ -1,8 +1,12 @@
 # app.py
-"""AgentArts HTTP entry for Zygos / Astra (math core preserved).
+"""AgentArts HTTP entry — Zygos / Astra formal TS runtime flow.
 
-Payload: ``{"message": "<math problem>"}`` (optional budgets / engine).
-Returns a JSON object with the ReasoningAgent solve payload plus status.
+Aligned with「使用说明」final submission profile:
+  engine=\"ts\" (Python Host → Node AgentLoop M1–M5)
+  full-arch budgets via ASTRA_MAX_* / ASTRA_PROBLEM_SECONDS
+  honesty: candidate_verified=false, strictAcceptance=NOT_PERFORMED
+
+Payload: {\"message\": \"<math problem>\"} plus optional engine/budget overrides.
 """
 
 from __future__ import annotations
@@ -24,12 +28,37 @@ from agentarts.sdk import AgentArtsRuntimeApp, RequestContext  # noqa: E402
 
 from mathagent.huawei_maas_client import create_maas_client_from_env  # noqa: E402
 from python.astra_bridge.public_chat_port import PublicChatPort  # noqa: E402
-from python.astra_web.config import DEFAULT_BUDGET  # noqa: E402
 from user_agent import ReasoningAgent  # noqa: E402
 
 app = AgentArtsRuntimeApp()
 
-_BUDGET_KEYS = (
+# Full-architecture profile from 使用说明 §5（评估推荐配置）
+_FULL_ARCH_PROFILE: dict[str, Any] = {
+    "max_model_calls": 200,
+    "max_work_units": 64,
+    "max_effects": 2,
+    "max_reviews": 2,
+    "max_method_loads": 2,
+    "max_repairs": 3,
+    "max_consensus": 8,
+    "max_r0": 1,
+    "problem_seconds": 1200.0,
+    "policy": "BEST_EFFORT",
+}
+
+_ENV_BUDGET_MAP = {
+    "max_model_calls": "ASTRA_MAX_MODEL_CALLS",
+    "max_work_units": "ASTRA_MAX_WORK_UNITS",
+    "max_effects": "ASTRA_MAX_EFFECTS",
+    "max_reviews": "ASTRA_MAX_REVIEWS",
+    "max_method_loads": "ASTRA_MAX_METHOD_LOADS",
+    "max_repairs": "ASTRA_MAX_REPAIRS",
+    "max_consensus": "ASTRA_MAX_CONSENSUS",
+    "max_r0": "ASTRA_MAX_R0",
+    "problem_seconds": "ASTRA_PROBLEM_SECONDS",
+}
+
+_TS_INT_KEYS = (
     "max_model_calls",
     "max_work_units",
     "max_effects",
@@ -38,8 +67,6 @@ _BUDGET_KEYS = (
     "max_repairs",
     "max_consensus",
     "max_r0",
-    "problem_seconds",
-    "policy",
 )
 
 
@@ -51,25 +78,135 @@ def _problem_from_payload(payload: Mapping[str, Any]) -> str:
     return ""
 
 
-def _budgets_from_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
-    budgets = {key: payload.get(key, DEFAULT_BUDGET[key]) for key in _BUDGET_KEYS}
-    raw = budgets.get("problem_seconds")
-    try:
-        seconds = float(raw)
-    except (TypeError, ValueError):
-        seconds = float(DEFAULT_BUDGET["problem_seconds"])
-    budgets["problem_seconds"] = min(max(seconds, 0.1), 1200.0)
-    return budgets
-
-
 def _engine_from_payload(payload: Mapping[str, Any]) -> str:
-    env_engine = (os.environ.get("ASTRA_SOLVER_ENGINE") or "").strip().lower()
-    if env_engine in {"lite", "ts", "legacy"}:
-        return env_engine
+    # Formal default is ts; payload/env may opt into lite/legacy.
     req = payload.get("engine")
     if isinstance(req, str) and req.strip().lower() in {"lite", "ts", "legacy"}:
         return req.strip().lower()
+    env_engine = (os.environ.get("ASTRA_SOLVER_ENGINE") or "").strip().lower()
+    if env_engine in {"lite", "ts", "legacy"}:
+        return env_engine
     return "ts"
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    if value != value or value <= 0:
+        return default
+    return value
+
+
+def _profile_defaults() -> dict[str, Any]:
+    """Merge 使用说明 full-arch profile with optional ASTRA_* env overrides."""
+    base = dict(_FULL_ARCH_PROFILE)
+    for key, env_name in _ENV_BUDGET_MAP.items():
+        if key == "problem_seconds":
+            base[key] = _env_float(env_name, float(base[key]))
+        else:
+            base[key] = _env_int(env_name, int(base[key]))
+    policy = (os.environ.get("ASTRA_POLICY") or "").strip()
+    if policy:
+        base["policy"] = policy
+    return base
+
+
+def _bounded_seconds(raw: Any, default: float) -> float:
+    try:
+        seconds = float(raw)
+    except (TypeError, ValueError):
+        seconds = default
+    if seconds != seconds or seconds <= 0:
+        seconds = default
+    return min(max(seconds, 0.1), 1200.0)
+
+
+def _agent_kwargs(payload: Mapping[str, Any], engine: str) -> dict[str, Any]:
+    defaults = _profile_defaults()
+    seconds = _bounded_seconds(
+        payload.get("problem_seconds", defaults["problem_seconds"]),
+        float(defaults["problem_seconds"]),
+    )
+
+    if engine == "lite":
+        kwargs: dict[str, Any] = {
+            "engine": "lite",
+            "problem_seconds": seconds,
+            "max_steps": int(payload.get("max_steps", 8)),
+        }
+        if "policy" in payload:
+            kwargs["policy"] = payload["policy"]
+        elif defaults.get("policy"):
+            kwargs["policy"] = defaults["policy"]
+        for key in ("max_methods", "max_method_chars"):
+            if key in payload:
+                kwargs[key] = payload[key]
+        return kwargs
+
+    # Formal TS path: Host + AgentLoop (M1–M5 / 共识 / R2 / REPAIR / R4 / 闭合)
+    kwargs = {
+        "engine": engine,
+        "mode": payload.get("mode") or "local",
+        "policy": payload.get("policy", defaults["policy"]),
+        "problem_seconds": seconds,
+    }
+    for key in _TS_INT_KEYS:
+        raw = payload.get(key, defaults[key])
+        try:
+            kwargs[key] = int(raw)
+        except (TypeError, ValueError):
+            kwargs[key] = int(defaults[key])
+    return kwargs
+
+
+def _pick_answer(result: Mapping[str, Any]) -> Any:
+    for key in (
+        "final_response",
+        "answer",
+        "final_answer",
+        "candidate",
+        "response",
+    ):
+        if key in result and result[key] is not None:
+            return result[key]
+    return result
+
+
+def _enforce_honesty(payload_out: dict[str, Any]) -> dict[str, Any]:
+    """Keep submission red lines; never upgrade verification claims."""
+    if payload_out.get("candidate_verified") is not False:
+        payload_out["candidate_verified"] = False
+        payload_out["reason"] = (
+            str(payload_out.get("reason") or "")
+            + "; agentarts adapter downgraded candidate_verified to false"
+        ).strip("; ")
+    if "strictAcceptance" in payload_out and payload_out.get("strictAcceptance") not in {
+        None,
+        "NOT_PERFORMED",
+    }:
+        payload_out["strictAcceptance"] = "NOT_PERFORMED"
+        payload_out["reason"] = (
+            str(payload_out.get("reason") or "")
+            + "; agentarts adapter forced strictAcceptance=NOT_PERFORMED"
+        ).strip("; ")
+    elif "strictAcceptance" not in payload_out:
+        payload_out["strictAcceptance"] = "NOT_PERFORMED"
+    return payload_out
 
 
 def solve_problem(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -77,47 +214,50 @@ def solve_problem(payload: Mapping[str, Any]) -> dict[str, Any]:
     if not problem:
         return {"response": "请求体中缺少 message/problem 字段", "status": "error"}
 
-    budgets = _budgets_from_payload(payload)
     engine = _engine_from_payload(payload)
-    # Prefer packaged release bundle unless operator explicitly set ASTRA_STDIO_RUNTIME.
+    agent_kwargs = _agent_kwargs(payload, engine)
+    request_seconds = float(agent_kwargs["problem_seconds"])
+
+    # Prefer release bundle unless operator sets ASTRA_STDIO_RUNTIME=dev.
+    # (dev needs workspace dist + node_modules; image ships release bundle.)
 
     connector = create_maas_client_from_env(connect_seconds=15, read_seconds=180)
-    client = PublicChatPort(connector, request_seconds=budgets["problem_seconds"])
-    agent_kwargs = dict(budgets)
-    agent_kwargs["engine"] = engine
-    if engine != "lite":
-        agent_kwargs["mode"] = payload.get("mode") or "local"
+    client = PublicChatPort(connector, request_seconds=request_seconds)
 
     agent = ReasoningAgent(client=client, **agent_kwargs)
     metadata = payload.get("metadata")
-    result = agent.solve(
-        problem,
-        dict(metadata) if isinstance(metadata, Mapping) else {},
-    )
+    # Do not forward answer/gold labels into the model path.
+    clean_meta: dict[str, Any] = {}
+    if isinstance(metadata, Mapping):
+        for key, value in metadata.items():
+            if str(key).lower() in {"answer", "gold", "label", "reference"}:
+                continue
+            clean_meta[key] = value
+
+    result = agent.solve(problem, clean_meta)
     if not isinstance(result, Mapping):
         raise TypeError("ReasoningAgent.solve must return a mapping")
 
-    payload_out = dict(result)
-    # Honesty red line: web/cloud entry never upgrades verification.
-    if payload_out.get("candidate_verified") is not False:
-        payload_out["candidate_verified"] = False
-        payload_out["reason"] = (
-            str(payload_out.get("reason") or "")
-            + "; agentarts adapter downgraded candidate_verified to false"
-        ).strip("; ")
-
-    answer = (
-        payload_out.get("answer")
-        or payload_out.get("final_answer")
-        or payload_out.get("candidate")
-        or payload_out.get("response")
-    )
+    payload_out = _enforce_honesty(dict(result))
     return {
-        "response": answer if answer is not None else payload_out,
-        "status": "success",
+        "response": _pick_answer(payload_out),
+        "status": "success" if payload_out.get("status") != "error" else "error",
         "result": payload_out,
         "engine": engine,
         "candidate_verified": False,
+        "strictAcceptance": payload_out.get("strictAcceptance", "NOT_PERFORMED"),
+        "stopReason": payload_out.get("stopReason"),
+        "profile": {
+            "max_model_calls": agent_kwargs.get("max_model_calls"),
+            "max_work_units": agent_kwargs.get("max_work_units"),
+            "max_effects": agent_kwargs.get("max_effects"),
+            "max_reviews": agent_kwargs.get("max_reviews"),
+            "max_method_loads": agent_kwargs.get("max_method_loads"),
+            "max_repairs": agent_kwargs.get("max_repairs"),
+            "max_consensus": agent_kwargs.get("max_consensus"),
+            "max_r0": agent_kwargs.get("max_r0"),
+            "problem_seconds": agent_kwargs.get("problem_seconds"),
+        },
     }
 
 
@@ -128,7 +268,12 @@ async def handler(
     try:
         return solve_problem(payload or {})
     except Exception as exc:  # noqa: BLE001 - surface honestly to the gateway
-        return {"response": f"执行出错: {exc}", "status": "error"}
+        return {
+            "response": f"执行出错: {exc}",
+            "status": "error",
+            "candidate_verified": False,
+            "strictAcceptance": "NOT_PERFORMED",
+        }
 
 
 if __name__ == "__main__":
