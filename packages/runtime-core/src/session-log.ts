@@ -34,6 +34,11 @@ export const SESSION_LOG_KIND = [
   "CONSENSUS",
   "TRUNCATION",
   "FINAL",
+  "PERCEPTION_FRAME",
+  "PYTHON_CELL",
+  "KINEMATIC_CHECK",
+  "MOTION_RECEIPT",
+  "RSI_DISTILL",
 ] as const;
 export type SessionLogKind = (typeof SESSION_LOG_KIND)[number];
 

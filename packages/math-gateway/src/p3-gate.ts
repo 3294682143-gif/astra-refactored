@@ -83,6 +83,13 @@ export class P3EffectGate {
   private methodAttempts = 0;
   private unknown = false;
 
+  /**
+   * Optional cache policy (v1.5 embodied): return false for stateful physical
+   * tools so admit() never serves a cached receipt and settle() never writes
+   * one (R-3). Null = every effect cacheable (v1.4 math, zero behaviour change).
+   */
+  toolCacheable: ((action: unknown) => boolean) | null = null;
+
   constructor(
     base: Omit<P3Binding, "sourceRequestId">,
     maxEffects: number = P3_MAX_EFFECTS,
@@ -169,7 +176,8 @@ export class P3EffectGate {
       fail(P2_ERROR_CODES.DUPLICATE_REQUEST_ID);
     }
     const key = p3EffectKey(parsed);
-    const cached = this.cache.get(key);
+    const cacheable = this.toolCacheable === null || this.toolCacheable(parsed);
+    const cached = cacheable ? this.cache.get(key) : undefined;
     if (cached !== undefined) {
       this.usedSources.add(bound.sourceRequestId);
       return p2Snapshot({ status: "CACHED", receipt: cached }) as P3AdmitResult;
@@ -247,7 +255,10 @@ export class P3EffectGate {
     const next = p2Snapshot({ ...record, state, receipt: checked }) as P3EffectRecord;
     this.records[this.records.length - 1] = next;
     if (state === "OBSERVED") {
-      this.cache.set(record.key, checked);
+      const cacheable = this.toolCacheable === null || this.toolCacheable(record.request.action);
+      if (cacheable) {
+        this.cache.set(record.key, checked);
+      }
     } else {
       this.unknown = true;
     }

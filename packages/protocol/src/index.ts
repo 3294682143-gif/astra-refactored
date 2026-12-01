@@ -10,6 +10,8 @@
  * mathematical decision, obligation transition or evidence promotion.
  */
 
+export * from "./embodied.js";
+
 export const PROTOCOL_VERSION = "1.0-p0" as const;
 export type ProtocolVersion = typeof PROTOCOL_VERSION;
 
@@ -597,6 +599,11 @@ export function decodeFrame(bytes: Uint8Array): ParseResult<string> {
   return { ok: true, value: text };
 }
 
+/** Versions whose frames may carry finite floats (v1.4 math assets, v1.5 embodied). */
+export function allowsFiniteFloatsForVersion(version: string | undefined): boolean {
+  return version === "1.4-unified-math-assets" || version === "1.5-embodied-agentarts";
+}
+
 /** Full strict parse of one frame: UTF-8, size, duplicate keys, numbers, JSON. */
 export function parseFrame(
   bytes: Uint8Array,
@@ -615,7 +622,7 @@ export function parseFrame(
   if (!nonFinite.ok) {
     return nonFinite;
   }
-  const allowFloats = (manifest as { readonly protocolVersion?: string })?.protocolVersion === "1.4-unified-math-assets";
+  const allowFloats = allowsFiniteFloatsForVersion((manifest as { readonly protocolVersion?: string })?.protocolVersion);
   const nums = detectUnsafeNumbers(text, allowFloats);
   if (!nums.ok) {
     return nums;

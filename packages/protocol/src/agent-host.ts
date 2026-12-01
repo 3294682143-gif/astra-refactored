@@ -22,6 +22,28 @@ import {
 export const AGENT_HOST_V14_VERSION = "1.4-unified-math-assets" as const;
 export type AgentHostV14Version = typeof AGENT_HOST_V14_VERSION;
 
+export const AGENT_HOST_V15_EMBODIED_VERSION = "1.5-embodied-agentarts" as const;
+export type AgentHostV15EmbodiedVersion = typeof AGENT_HOST_V15_EMBODIED_VERSION;
+
+/** v1.5: the frozen v1.4 nine methods plus five embodied Host callbacks. */
+export const AGENT_HOST_V15_EMBODIED_METHODS = Object.freeze([
+  "runtime.initialize",
+  "session.solve",
+  "session.stop",
+  "model.generate",
+  "tool.execute",
+  "method.catalog",
+  "method.load",
+  "asset.scoped",
+  "math_asset.execute",
+  "embodied.observe",
+  "embodied.kinematic_precheck",
+  "embodied.cell_execute",
+  "embodied.verify_scene",
+  "embodied.distill_skill",
+] as const);
+export type AgentHostV15EmbodiedMethod = (typeof AGENT_HOST_V15_EMBODIED_METHODS)[number];
+
 export const AGENT_HOST_VERSION = "1.3-agent-loop-preview";
 export type AgentHostVersion = typeof AGENT_HOST_VERSION;
 
@@ -111,6 +133,11 @@ const HOST_DIRECTION: Readonly<Record<string, "host-to-node" | "node-to-host">> 
   "method.load": "node-to-host",
   "asset.scoped": "node-to-host",
   "math_asset.execute": "node-to-host",
+  "embodied.observe": "node-to-host",
+  "embodied.kinematic_precheck": "node-to-host",
+  "embodied.cell_execute": "node-to-host",
+  "embodied.verify_scene": "node-to-host",
+  "embodied.distill_skill": "node-to-host",
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

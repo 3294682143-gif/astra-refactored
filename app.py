@@ -11,6 +11,7 @@ Payload: {\"message\": \"<math problem>\"} plus optional engine/budget overrides
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from pathlib import Path
@@ -144,15 +145,12 @@ def _agent_kwargs(payload: Mapping[str, Any], engine: str) -> dict[str, Any]:
     )
 
     if engine == "lite":
-        kwargs: dict[str, Any] = {
+        # lite only accepts PlatformPolicy objects or None — never a bare string.
+        kwargs = {
             "engine": "lite",
             "problem_seconds": seconds,
             "max_steps": int(payload.get("max_steps", 8)),
         }
-        if "policy" in payload:
-            kwargs["policy"] = payload["policy"]
-        elif defaults.get("policy"):
-            kwargs["policy"] = defaults["policy"]
         for key in ("max_methods", "max_method_chars"):
             if key in payload:
                 kwargs[key] = payload[key]
@@ -265,8 +263,10 @@ def solve_problem(payload: Mapping[str, Any]) -> dict[str, Any]:
 async def handler(
     payload: Dict[str, Any], context: Optional[RequestContext] = None
 ) -> Dict[str, Any]:
+    # Run solve off the event loop so long TS Host/Node work does not freeze
+    # uvicorn (AgentArts sandbox health checks otherwise see a wedged process).
     try:
-        return solve_problem(payload or {})
+        return await asyncio.to_thread(solve_problem, payload or {})
     except Exception as exc:  # noqa: BLE001 - surface honestly to the gateway
         return {
             "response": f"执行出错: {exc}",

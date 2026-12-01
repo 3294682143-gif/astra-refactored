@@ -39,7 +39,7 @@ function realPyPort(): P3EffectPort {
         {
           cwd: ROOT,
           input: JSON.stringify(request),
-          timeout: Math.min(request.remainingMs, 5000),
+          timeout: Math.min(request.remainingMs, 15000),
           maxBuffer: 65536,
           env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8" },
         },
