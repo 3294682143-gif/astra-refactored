@@ -17,8 +17,11 @@ from python.astra_embodied import rsi_distiller
 from python.astra_embodied.mcp_server import ZygosEmbodiedMcpService, create_asgi_app
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="function")
 def server():
+    # Function-scoped isolation: a shared TestClient/anyio portal across tests
+    # proved flaky on Windows (intermittent whole-file failures); a fresh
+    # service + client per test removes the shared event-loop state.
     service = ZygosEmbodiedMcpService()
     client = TestClient(create_asgi_app(service))
     yield client

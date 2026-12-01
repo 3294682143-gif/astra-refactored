@@ -137,6 +137,11 @@ def _bounded_seconds(raw: Any, default: float) -> float:
     return min(max(seconds, 0.1), 1200.0)
 
 
+def _ts_min_problem_seconds() -> float:
+    """Floor for formal TS. Too-short budgets end as OUTCOME_UNKNOWN → Unsolved."""
+    return min(max(_env_float("ASTRA_TS_MIN_PROBLEM_SECONDS", 600.0), 60.0), 1200.0)
+
+
 def _agent_kwargs(payload: Mapping[str, Any], engine: str) -> dict[str, Any]:
     defaults = _profile_defaults()
     seconds = _bounded_seconds(
@@ -155,6 +160,10 @@ def _agent_kwargs(payload: Mapping[str, Any], engine: str) -> dict[str, Any]:
             if key in payload:
                 kwargs[key] = payload[key]
         return kwargs
+
+    # Formal TS needs enough wall time for Host↔Node↔MaaS (R0/WORK/reviews).
+    # Sub-floor budgets previously latched OUTCOME_UNKNOWN and returned Unsolved.
+    seconds = max(seconds, _ts_min_problem_seconds())
 
     # Formal TS path: Host + AgentLoop (M1–M5 / 共识 / R2 / REPAIR / R4 / 闭合)
     kwargs = {
@@ -181,7 +190,19 @@ def _pick_answer(result: Mapping[str, Any]) -> Any:
         "response",
     ):
         if key in result and result[key] is not None:
-            return result[key]
+            value = result[key]
+            # Surface a short diagnostic when formal TS ends without a candidate.
+            if (
+                isinstance(value, str)
+                and value.strip() == "Unsolved."
+                and result.get("status") == "unsolved"
+            ):
+                code = result.get("code") or result.get("stopReason") or "NO_CANDIDATE"
+                stage = result.get("stage")
+                if stage:
+                    return f"Unsolved. ({code} @ {stage})"
+                return f"Unsolved. ({code})"
+            return value
     return result
 
 
