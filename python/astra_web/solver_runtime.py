@@ -614,8 +614,8 @@ def _solve_via_pipeline(
     from .solver_adapter import SolverAdapter
 
     engine = _resolve_engine(payload)
-    if engine == "ts":
-        os.environ.setdefault("ASTRA_STDIO_RUNTIME", "dev")
+    # Do not force ASTRA_STDIO_RUNTIME=dev: the packaged release bundle is the
+    # default and does not require workspace node_modules.
 
     caller_sink = payload.get("_event_sink") if callable(payload.get("_event_sink")) else None
     local_events: list[Mapping[str, Any]] = []

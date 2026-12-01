@@ -79,8 +79,7 @@ def solve_problem(payload: Mapping[str, Any]) -> dict[str, Any]:
 
     budgets = _budgets_from_payload(payload)
     engine = _engine_from_payload(payload)
-    if engine == "ts":
-        os.environ.setdefault("ASTRA_STDIO_RUNTIME", "dev")
+    # Prefer packaged release bundle unless operator explicitly set ASTRA_STDIO_RUNTIME.
 
     connector = create_maas_client_from_env(connect_seconds=15, read_seconds=180)
     client = PublicChatPort(connector, request_seconds=budgets["problem_seconds"])

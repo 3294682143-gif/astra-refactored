@@ -1,0 +1,34 @@
+Zygos-Embodied on AgentArts — 第三方开源合规声明（NOTICE）
+
+本目录（python/astra_embodied/）包含对下列开源项目的借鉴与二次改造：
+
+=====================================================================
+项目：PyRUA-Lean — Python for Lean Robot-Use Agents
+版权：Copyright 2026 PyRUA-Lean Contributors（DAGroup-PKU）
+源码：https://github.com/DAGroup-PKU/PyRUA-Lean
+许可证：Apache License, Version 2.0（https://www.apache.org/licenses/LICENSE-2.0）
+论文：arXiv:2610.01939 及 PyRUA-DataFarm / PyRUA-REAL / PyRUA-Dex 系列报告
+=====================================================================
+
+一、借鉴文件与二次改造清单
+
+| 本仓文件 | 参考源文件（PyRUA-Lean） | 改造内容 |
+|----------|--------------------------|----------|
+| backend.py | src/pyrualean/_backend.py | 保留 Backend Protocol / ToolError / EpisodeFinished(BaseException) / Ledger / CallRecord 设计；CallRecord 增加 evidence_tier 记录，对接 Zygos 证据分级 |
+| robot_base.py | src/pyrualean/_robot.py | 保留 RobotBase 派发/账本/show 按需视觉/PRIMITIVE_SETS；原语返回强制携带 evidence_tier（EXACT_KINEMATIC / SENSOR_VERIFIED / VISUAL_ESTIMATE / VLA_HEURISTIC） |
+| kinematics_arx5.py | src/pyrualean/hosts/robodojo_kinematics.py | 移植 ARX-X5 六关节 URDF 链 FK/Jacobian/阻尼最小二乘全姿态 IK/line_path/clearance_violations；解除对 pyrualean.robodojo 的依赖（TCP_OFFSET 内置常量） |
+| cell_sandbox.py / cell_gate.py | src/pyrualean/sandbox.py | 移植 ALLOWED_MODULES / REMOVED_BUILTINS / BLOCKED_NAMES / audit_source / blocked_names / make_builtins；新增独立子进程 Worker + RoboRpcProxy 隔离执行（不在宿主裸跑模型代码），对接 GenerativeExecutionGate |
+| mcp_server.py | src/pyrualean/mcp_server.py | 保留 streamableHttp（StreamableHTTPSessionManager + uvicorn 后台线程）线行为；重构为 6 个具身 MCP 工具 + 1 组数理联动工具，附缓存策略与证据标签 |
+| rsi_distiller.py | integrations/xpolicylab/PyRUA_RSI（理念） | 借鉴"固定程序零 LLM 复用"范式；自研轨迹抽取、参数化、双门禁入库与随机种子回归 |
+| evaluation_compare.py | src/pyrualean/evaluation/compare.py | 移植严格同种子配对比较思想，扩展为 6 组消融配置 |
+
+二、许可证义务履行
+1. 上述移植/改造文件头部保留原版权声明与 Apache-2.0 许可指引，并标注二次改造。
+2. Apache-2.0 许可证全文见本仓 LICENSE 或上述网址；若仓内未含，发布前补齐。
+3. 本 NOTICE 不构成对原项目的修改声明替代：各改造文件 docstring 中均注明
+   "Adapted from PyRUA-Lean (Apache-2.0), modified for Zygos-Embodied"。
+
+三、自主创新边界（供评审参考）
+PyRUA-Lean 提供具身执行范式与原语层参考；Zygos 双核可信治理（M1 义务 DAG、R0 三方
+安全会审、四级物理证据、单调修复门禁、链式哈希日志）、双层受控代码沙箱与华为云
+AgentArts（MaaS / MCP Gateway / RAG / Studio / Runtime / 评估）深度融合均为本团队工程实现。
