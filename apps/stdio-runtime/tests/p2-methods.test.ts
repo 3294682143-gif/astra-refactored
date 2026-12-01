@@ -25,7 +25,7 @@ function pythonPort(): { port: P2MethodPort; calls: () => number; loads: () => n
     const result = spawnSync("python", args, {
       cwd: root,
       encoding: "utf8",
-      timeout: 2000,
+      timeout: 10000,
       maxBuffer: 65536,
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8" },
     });

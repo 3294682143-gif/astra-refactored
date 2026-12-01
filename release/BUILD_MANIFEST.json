@@ -4,8 +4,8 @@
   "engine": "ts",
   "schemaVersion": "1.4-unified-math-assets",
   "source": {
-    "commit": "19c259fb8b501ac2dd152ffd419cda0226744c0d",
-    "tree": "ebe3908173de8954706922631e20e03d49b757da"
+    "commit": "7a4085f853b36ad51217c57de62fb74c0f91c49b",
+    "tree": "c3df011c2cf8ded6aa0252f759336bb400b94d79"
   },
   "js": [
     {
