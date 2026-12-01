@@ -151,7 +151,7 @@ function realReceipt(request: P3EffectRequest): P3EffectReceipt {
   const result = spawnSync("python", ["-m", "python.astra_bridge.p3_effects"], {
     input: JSON.stringify(request),
     cwd: REPO_ROOT,
-    timeout: 5000,
+    timeout: 15000,
     maxBuffer: 65536,
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
   });

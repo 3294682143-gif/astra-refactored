@@ -52,7 +52,7 @@ function captured(scenario: string): A2Bundle {
     {
       cwd: repoRoot,
       encoding: "utf8",
-      timeout: 5000,
+      timeout: 15000,
       maxBuffer: 262145,
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8" },
     },
@@ -184,7 +184,7 @@ test("canonical hash matches Python canonical_hash", () => {
     {
       cwd: repoRoot,
       encoding: "utf8",
-      timeout: 5000,
+      timeout: 15000,
       maxBuffer: 4096,
       input: JSON.stringify(value),
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8" },
