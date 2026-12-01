@@ -1,0 +1,31 @@
+{
+  "skill_name": "stack_blocks_v1",
+  "task_family": "stack_blocks",
+  "admitted": true,
+  "skill_sha256": "fe4c17c8462e9b7dc558b4b9348e60313dc407d720de7f9dcb5a8cda36165145",
+  "audit_flags": [],
+  "seed_regression": {
+    "pass": 3,
+    "total": 3,
+    "details": [
+      {
+        "seed": 101,
+        "solved": true,
+        "collided": false,
+        "exception": null
+      },
+      {
+        "seed": 202,
+        "solved": true,
+        "collided": false,
+        "exception": null
+      },
+      {
+        "seed": 303,
+        "solved": true,
+        "collided": false,
+        "exception": null
+      }
+    ]
+  }
+}

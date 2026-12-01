@@ -339,6 +339,9 @@ class DualArmRobot(RobotBase):
 
     NAME: ClassVar[str] = "zygos_dual_arm"
     STATEFUL_TOOLS: ClassVar[frozenset[str]] = frozenset({"move_to", "set_gripper", "home"})
+    SUMMARY_KEYS: ClassVar[tuple[str, ...]] = RobotBase.SUMMARY_KEYS + (
+        "holding", "width_m", "opening", "collides", "ok", "reachable", "reason",
+    )
     CAMERAS: ClassVar[tuple[str, ...]] = ("cam_head", "cam_left_wrist", "cam_right_wrist")
     IMAGE_ARTIFACTS: ClassVar[dict[tuple[str, str], str]] = {
         (camera, resolution): f"rgb_{camera}_{resolution}.png"
