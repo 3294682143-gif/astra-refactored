@@ -1,0 +1,25 @@
+# AgentArts runtime config for Zygos / Astra math core
+# region must be cn-southwest-2
+
+agent_name: math-agent
+entrypoint: app:app
+region: cn-southwest-2
+dependency_file: requirements-agentarts.txt
+
+environment_variables:
+  - key: MODEL_API_KEY
+    value: ""
+  - key: MODEL_NAME
+    value: "deepseek-v4.1-flash-1017"
+  - key: MODEL_URL
+    value: "https://api.modelarts-maas.com/openai/v1"
+  - key: AGENT_RUN_PORT
+    value: "8080"
+  - key: ASTRA_SOLVER_ENGINE
+    value: "ts"
+
+swr_config:
+  organization: agentarts-cnso2-705eeeb0-org
+  repository: math-agent
+  organization_auto_create: true
+  repository_auto_create: true

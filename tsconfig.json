@@ -1,0 +1,13 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/protocol" },
+    { "path": "packages/runtime-core" },
+    { "path": "packages/math-contract" },
+    { "path": "packages/math-gateway" },
+    { "path": "packages/math-workunit" },
+    { "path": "packages/math-review" },
+    { "path": "packages/math-audit" },
+    { "path": "apps/stdio-runtime" }
+  ]
+}

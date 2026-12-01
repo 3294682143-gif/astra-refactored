@@ -1,0 +1,47 @@
+__pycache__/
+node_modules/
+*.tsbuildinfo
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+!apps/stdio-runtime/dist/
+apps/stdio-runtime/dist/*
+!apps/stdio-runtime/dist/src/
+apps/stdio-runtime/dist/src/*
+!apps/stdio-runtime/dist/src/main.js
+!apps/stdio-runtime/dist/src/agent-loop.js
+!apps/stdio-runtime/dist/src/agent-host-flow.js
+!apps/stdio-runtime/dist/src/agent-host-main.js
+*.egg-info/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+runtime-install/
+wasi-assets/
+mathagent/resources/platform-python.json
+*.sqlite3
+*.sqlite3-*
+.pytest_tmp/
+var/*
+!var/**/.gitkeep
+scripts/dispatch_d*.py
+# Local run artifacts (not part of the deliverable)
+.astra-pytest-tmp/
+# Verification evidence: the frozen pre-fix copy of the repository is reproduced
+# on demand (git archive), never committed â€” it duplicates every tracked path.
+tests/web_review/baseline/
+tests/web_review/baseline_*.zip
+datasets/
+
+# Ô¤¹¹½¨Ç°¶Ë²úÎïËæ²Ö£¨¿ËÂ¡¼´ÓÃ£¬Ãâ Node ¹¹½¨£©
+!apps/web-demo/dist/
+
+# Ëæ²ÖÊ¾ÀıÔËĞĞ¼ÇÂ¼Óë×Ê²ú£¨¿ËÂ¡¼´¿ÉÔÚ /runs¡¢/assets ¿´µ½£©
+!var/astra/
+!var/astra/**
+var/astra/**/*.log
