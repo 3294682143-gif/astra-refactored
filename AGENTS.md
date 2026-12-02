@@ -20,5 +20,14 @@ Every modification to this repository must be accompanied by a corresponding log
 - the verification actually run — commands, exit codes and test counts, never inferred or aspirational results,
 - any remaining unclosed items or environment limitations.
 
-Changes to `AGENTS.md` itself are no exception: they must also be logged. A commit that lacks its corresponding log update is considered incomplete. Pushing to the remote additionally requires the user's explicit confirmation each time.
+Changes to `AGENTS.md` itself are no exception: they must also be logged. A commit that lacks its corresponding log update is considered incomplete.
+
+### Log pushing (pre-authorized by the user)
+
+Log-class documents are pre-authorized for direct push after every change. After a modification that updates `融合工作日志.md`, `审查整改操作日志.md` (or any other operations/experiment log), or `AGENTS.md` itself, the assistant MUST:
+
+1. commit the change locally with the log update included in the same commit, and
+2. push the commit to the remote immediately, without asking for confirmation again.
+
+This pre-authorization applies only to log-class files (and `AGENTS.md`). Any push that includes non-log source code, configuration, datasets, or other artifacts still requires the user's explicit confirmation each time, even when log files ride along in the same commit — in that case, split into two commits (logs + others) so the logs can be pushed directly while the rest awaits approval.
 
