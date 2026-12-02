@@ -11,3 +11,14 @@ Preserve request admission, original deadlines, unknown-request responsibility a
 Use apply_patch for source edits. Do not commit personal installation profiles, local logs, evaluator state or model mailbox files. Optional WASI assets must be separately provisioned and accepted at the actual installation path; absence must not trigger host-Python fallback.
 
 Run focused offline tests for each slice. Live mathematical evaluation, installing dependencies, publishing and pushing require their own explicit scope; no repository or account defaults may be changed as a side effect.
+
+## Change logging (mandatory)
+
+Every modification to this repository must be accompanied by a corresponding log entry before it is considered complete. Append a dated note to the project work log (`融合工作日志.md`), and for focused remediations also to the relevant operations log (e.g. `审查整改操作日志.md`). Each entry must record:
+
+- what was changed and why (linked to the requirement, review item or experiment),
+- the verification actually run — commands, exit codes and test counts, never inferred or aspirational results,
+- any remaining unclosed items or environment limitations.
+
+Changes to `AGENTS.md` itself are no exception: they must also be logged. A commit that lacks its corresponding log update is considered incomplete. Pushing to the remote additionally requires the user's explicit confirmation each time.
+
