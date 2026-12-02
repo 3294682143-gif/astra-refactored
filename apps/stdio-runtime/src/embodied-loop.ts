@@ -42,6 +42,27 @@ export interface EmbodiedLoopOptions {
   distillOnSuccess?: boolean;
 }
 
+/**
+ * P0 third-round fix: fail-closed R0 verdict parser, kept in lock-step with
+ * the Python `_r0_verdict` in `python/astra_agentarts/embodied_executor.py`.
+ *
+ * Only a fully structured first-line `VERDICT: PASS` approves.  Empty,
+ * natural-language, malformed, prefix-polluted or otherwise non-conforming
+ * replies are all treated as ISSUES (never approved).  `VERDICT: ISSUES`
+ * drives the bounded revision path.  Content after the first verdict line is
+ * advisory only and does not change the verdict.
+ *
+ * Replaces the previous `reply.text.includes("ISSUES")` heuristic which was
+ * fail-open: any non-empty natural-language reply without the word "ISSUES"
+ * would have been judged PASS, including an empty review or a model that
+ * ignored the structured output contract.
+ */
+export function parseR0Verdict(reply: string): "PASS" | "ISSUES" {
+  if (typeof reply !== "string" || reply.trim().length === 0) return "ISSUES";
+  const first = (reply.trim().split(/\r?\n/, 1)[0] ?? "").trim().toUpperCase();
+  return first === "VERDICT: PASS" ? "PASS" : "ISSUES";
+}
+
 export interface EmbodiedRunResult {
   readonly status: "SOLVED" | "WITHHELD";
   readonly strictAcceptance: "PERFORMED" | "NOT_PERFORMED";
@@ -106,13 +127,14 @@ export async function runEmbodiedAgentLoop(
   const rolePrompts = EmbodiedDomainPlugin.buildR0RolePrompts(contract);
   const maxRevisions = options.maxR0Revisions ?? 1;
   for (;;) {
-    const reviews: Record<string, string> = {};
+    const reviews: Record<string, "PASS" | "ISSUES"> = {};
     for (const [role, spec] of Object.entries(rolePrompts)) {
       const reply = await ports.generate({ role, prompt: spec.prompt, context: { contract, revision: r0Revisions } });
-      reviews[role] = reply.text;
-      sessionLog.append("R0_REVIEW", { role, verdict: reply.text.includes("ISSUES") ? "ISSUES" : "PASS", revision: r0Revisions });
+      const verdict = parseR0Verdict(reply.text);
+      reviews[role] = verdict;
+      sessionLog.append("R0_REVIEW", { role, verdict, revision: r0Revisions });
     }
-    const issues = Object.values(reviews).some((text) => text.includes("ISSUES"));
+    const issues = Object.values(reviews).some((verdict) => verdict === "ISSUES");
     if (!issues) break;
     if (r0Revisions >= maxRevisions) {
       sessionLog.append("FINAL", { status: "WITHHELD", reason: "R0 safety issues unresolved" });

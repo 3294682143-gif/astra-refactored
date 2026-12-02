@@ -18,6 +18,7 @@
     "./schema/agent-host.schema.json": "./schema/agent-host.schema.json",
     "./schema/agent-host-v13.schema.json": "./schema/agent-host-v13.schema.json",
     "./schema/agent-host-v14.schema.json": "./schema/agent-host-v14.schema.json",
+    "./schema/agent-host-v15-embodied.schema.json": "./schema/agent-host-v15-embodied.schema.json",
     "./schema/math-assets.schema.json": "./schema/math-assets.schema.json"
   },
   "files": [

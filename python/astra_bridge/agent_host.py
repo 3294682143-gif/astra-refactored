@@ -593,7 +593,12 @@ class AgentHost(_Host):
         )
 
     def _common(self):
-        return {"protocolVersion": AGENT_HOST_VERSION, "sessionId": self.session_id}
+        # P0 third-round fix: emit the protocolVersion of the manifest this
+        # run was actually built with.  Hardcoding AGENT_HOST_VERSION made
+        # every v1.5 response frame fail the v1.5 result schema with
+        # VERSION_MISMATCH, because v1.5 result schemas require
+        # `1.5-embodied-agentarts` while the Host kept replying v1.4.
+        return {"protocolVersion": self.manifest["protocolVersion"], "sessionId": self.session_id}
 
     def _is_resuming(self):
         """True when this run was handed an authenticated SessionLog prefix."""

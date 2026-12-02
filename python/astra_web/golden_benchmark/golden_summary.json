@@ -1,5 +1,5 @@
 {
-  "method": "controlled-policy replay on Tier-1 CPU simulation (no live LLM)",
+  "method": "controlled-policy replay on Tier-1 CPU simulation (no live LLM); NOT a natural-language agent evaluation - see script docstring for the evaluation boundary",
   "metrics": {
     "runs": 18,
     "result_layer": {

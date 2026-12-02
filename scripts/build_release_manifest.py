@@ -47,6 +47,10 @@ BUNDLE_ARTIFACTS = {
     "bundleSchema": "release/schema/agent-host-v14.schema.json",
     # Compatibility aliases kept for old readers; never selected as active.
     "bundleSchemaV14": "release/schema/agent-host-v14.schema.json",
+    # P1 third-round: ship the v1.5 embodied schema next to the bundle so a
+    # clean install with ASTRA_DOMAIN=embodied can resolve it without the
+    # source tree.  Verified by tests/release/test_release_manifest.py.
+    "bundleSchemaV15Embodied": "release/schema/agent-host-v15-embodied.schema.json",
     "bundleLegacySchema": "release/schema/agent-host-v13.schema.json",
     "bundleLegacyManifestV12": "release/schema/agent-host.schema.json",
     "bundleMathAssetsSchema": "release/schema/math-assets.schema.json",
@@ -55,6 +59,10 @@ ASSET_ARTIFACTS = {
     # Primary protocol artifacts: v1.4 is the only active surface.
     "protocolSchema": "packages/protocol/schema/agent-host-v14.schema.json",
     "protocolSchemaV14": "packages/protocol/schema/agent-host-v14.schema.json",
+    # P1 third-round: the v1.5 embodied schema is a first-class asset so a
+    # released image with ASTRA_DOMAIN=embodied resolves it via the
+    # `@astra/protocol/schema/agent-host-v15-embodied.schema.json` export.
+    "protocolSchemaV15Embodied": "packages/protocol/schema/agent-host-v15-embodied.schema.json",
     "protocolLegacySchema": "packages/protocol/schema/agent-host-v13.schema.json",
     "protocolLegacyManifestV12": "packages/protocol/schema/agent-host.schema.json",
     "mathAssetsSchema": "packages/protocol/schema/math-assets.schema.json",

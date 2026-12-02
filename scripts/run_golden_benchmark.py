@@ -8,6 +8,18 @@ EmbodiedExecutor + ZygosEmbodiedMcpService pipeline (no live LLM, no GPU).
 The script never fabricates success: SOLVED requires the environment judge
 and the obligation DAG to be both satisfied, otherwise the run is WITHHELD.
 
+Evaluation boundary (P2 third-round clarification): this is a
+**controlled-policy replay**, NOT a full natural-language agent evaluation.
+The ScriptedPlanner replays a fixed action sequence with `r0_enabled=False`,
+the target coordinates are produced by the same seed-initialised simulator
+the executor will construct internally, and `prechecks=0`.  What this suite
+proves is that the action primitives, the IK/geometry placement and the
+authoritative environment judge close the obligation DAG on the 18 dataset
+seeds.  What it does NOT prove is natural-language instruction understanding,
+visual grounding, math coupling under a live planner, occlusion handling,
+failure recovery, or R0 interception behaviour on these 18 tasks; those
+require a separate live/planner-driven evaluation with its own metrics.
+
 Outputs (under python/astra_web/golden_benchmark/):
   golden_runs.jsonl       one record per task
   golden_summary.json     aggregate metrics via eval_exporter.compute_metrics
@@ -184,7 +196,9 @@ def main() -> int:
         for r in runs:
             handle.write(json.dumps(r, ensure_ascii=False) + "\n")
     (out_dir / "golden_summary.json").write_text(
-        json.dumps({"method": "controlled-policy replay on Tier-1 CPU simulation (no live LLM)",
+        json.dumps({"method": "controlled-policy replay on Tier-1 CPU simulation (no live LLM); "
+                              "NOT a natural-language agent evaluation - see script docstring "
+                              "for the evaluation boundary",
                     "metrics": metrics, "runs": runs},
                    ensure_ascii=False, indent=2),
         encoding="utf-8")

@@ -1,6 +1,41 @@
 // apps/stdio-runtime/dist/src/agent-host-main.js
 import { existsSync, readFileSync } from "node:fs";
 
+// packages/protocol/dist/src/embodied.js
+var EMBODIED_OBLIGATION = [
+  "TARGET_GROUNDED",
+  "KINEMATIC_SAFE",
+  "GRASP_CONFIRMED",
+  "PLACEMENT_ACCURATE",
+  "NO_COLLATERAL_DAMAGE",
+  "ARMS_HOMED",
+  "SCENE_VERIFIED"
+];
+var EMBODIED_OBLIGATION_DAG = Object.freeze([
+  ["TARGET_GROUNDED", "KINEMATIC_SAFE"],
+  ["KINEMATIC_SAFE", "GRASP_CONFIRMED"],
+  ["GRASP_CONFIRMED", "PLACEMENT_ACCURATE"],
+  ["PLACEMENT_ACCURATE", "NO_COLLATERAL_DAMAGE"],
+  ["NO_COLLATERAL_DAMAGE", "ARMS_HOMED"],
+  ["ARMS_HOMED", "SCENE_VERIFIED"]
+]);
+var EMBODIED_DEFAULT_BUDGET = Object.freeze({
+  maxCells: 24,
+  maxPrechecks: 32,
+  maxEnvSteps: 4e3
+});
+function clampEmbodiedBudget(policy) {
+  const clamp = (value, lo, hi, fallback) => {
+    const num3 = typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : fallback;
+    return Math.min(hi, Math.max(lo, num3));
+  };
+  return Object.freeze({
+    maxCells: clamp(policy.maxCells, 1, 40, EMBODIED_DEFAULT_BUDGET.maxCells),
+    maxPrechecks: clamp(policy.maxPrechecks, 0, 64, EMBODIED_DEFAULT_BUDGET.maxPrechecks),
+    maxEnvSteps: clamp(policy.maxEnvSteps, 100, 2e4, EMBODIED_DEFAULT_BUDGET.maxEnvSteps)
+  });
+}
+
 // packages/protocol/dist/src/p2.js
 var MAX_SAFE = Number.MAX_SAFE_INTEGER;
 var MAX_DEPTH = 24;
@@ -1468,6 +1503,22 @@ var AGENT_REVISION_STATUS = Object.freeze(["PENDING", "COMMITTED", "ABORTED"]);
 
 // packages/protocol/dist/src/agent-host.js
 var AGENT_HOST_V14_VERSION = "1.4-unified-math-assets";
+var AGENT_HOST_V15_EMBODIED_METHODS = Object.freeze([
+  "runtime.initialize",
+  "session.solve",
+  "session.stop",
+  "model.generate",
+  "tool.execute",
+  "method.catalog",
+  "method.load",
+  "asset.scoped",
+  "math_asset.execute",
+  "embodied.observe",
+  "embodied.kinematic_precheck",
+  "embodied.cell_execute",
+  "embodied.verify_scene",
+  "embodied.distill_skill"
+]);
 var AGENT_HOST_VERSION = "1.3-agent-loop-preview";
 var AGENT_HOST_V14_METHODS = Object.freeze([
   "runtime.initialize",
@@ -1507,7 +1558,12 @@ var HOST_DIRECTION = {
   "method.catalog": "node-to-host",
   "method.load": "node-to-host",
   "asset.scoped": "node-to-host",
-  "math_asset.execute": "node-to-host"
+  "math_asset.execute": "node-to-host",
+  "embodied.observe": "node-to-host",
+  "embodied.kinematic_precheck": "node-to-host",
+  "embodied.cell_execute": "node-to-host",
+  "embodied.verify_scene": "node-to-host",
+  "embodied.distill_skill": "node-to-host"
 };
 function isPlainObject4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1606,7 +1662,7 @@ function parseAgentHostFrame(bytes, manifest) {
 }
 
 // packages/protocol/dist/src/generated/math-assets.js
-var MATH_ASSET_CATALOG_DIGEST = "746e122dd729fc544349e96db7de284e86fe389f990b0d1125d6a1ba932a91cd";
+var MATH_ASSET_CATALOG_DIGEST = "83f3b320cb8a9c500cbea19de6f227a48ca7fd8677a986b3ae739f92849f975c";
 var MATH_ASSETS = [
   {
     "assetId": "math.equations",
@@ -4134,6 +4190,9 @@ function decodeFrame(bytes) {
   }
   return { ok: true, value: text8 };
 }
+function allowsFiniteFloatsForVersion(version) {
+  return version === "1.4-unified-math-assets" || version === "1.5-embodied-agentarts";
+}
 function parseFrame(bytes, manifest) {
   const decoded = decodeFrame(bytes);
   if (!decoded.ok) {
@@ -4148,7 +4207,7 @@ function parseFrame(bytes, manifest) {
   if (!nonFinite.ok) {
     return nonFinite;
   }
-  const allowFloats = manifest?.protocolVersion === "1.4-unified-math-assets";
+  const allowFloats = allowsFiniteFloatsForVersion(manifest?.protocolVersion);
   const nums = detectUnsafeNumbers(text8, allowFloats);
   if (!nums.ok) {
     return nums;
@@ -5298,6 +5357,12 @@ var P3EffectGate = class {
   usedSources = /* @__PURE__ */ new Set();
   methodAttempts = 0;
   unknown = false;
+  /**
+   * Optional cache policy (v1.5 embodied): return false for stateful physical
+   * tools so admit() never serves a cached receipt and settle() never writes
+   * one (R-3). Null = every effect cacheable (v1.4 math, zero behaviour change).
+   */
+  toolCacheable = null;
   constructor(base, maxEffects = P3_MAX_EFFECTS, firstEffectOrdinal = 1) {
     const bound = p3Binding({ ...p2Snapshot(base), sourceRequestId: "model-1" });
     this.base = p2Snapshot({
@@ -5367,7 +5432,8 @@ var P3EffectGate = class {
       fail3(P2_ERROR_CODES.DUPLICATE_REQUEST_ID);
     }
     const key = p3EffectKey(parsed);
-    const cached = this.cache.get(key);
+    const cacheable = this.toolCacheable === null || this.toolCacheable(parsed);
+    const cached = cacheable ? this.cache.get(key) : void 0;
     if (cached !== void 0) {
       this.usedSources.add(bound.sourceRequestId);
       return p2Snapshot({ status: "CACHED", receipt: cached });
@@ -5437,7 +5503,10 @@ var P3EffectGate = class {
     const next = p2Snapshot({ ...record, state, receipt: checked });
     this.records[this.records.length - 1] = next;
     if (state === "OBSERVED") {
-      this.cache.set(record.key, checked);
+      const cacheable = this.toolCacheable === null || this.toolCacheable(record.request.action);
+      if (cacheable) {
+        this.cache.set(record.key, checked);
+      }
     } else {
       this.unknown = true;
     }
@@ -6221,7 +6290,12 @@ var SESSION_LOG_KIND = [
   "REPAIR",
   "CONSENSUS",
   "TRUNCATION",
-  "FINAL"
+  "FINAL",
+  "PERCEPTION_FRAME",
+  "PYTHON_CELL",
+  "KINEMATIC_CHECK",
+  "MOTION_RECEIPT",
+  "RSI_DISTILL"
 ];
 function chainInput(kind, data) {
   if (kind === "MODEL_REQUEST") {
@@ -20941,6 +21015,34 @@ function polynomialToken(poly) {
   const rows3 = [...poly.entries()].filter(([, coefficient]) => coefficient !== 0).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   return `poly:${rows3.map(([monomial, coefficient]) => `${monomial}=${coefficient}`).join(";")}`;
 }
+var MULTIPART_TRUTH_RE = /(?:\(\s*(\d+)\s*\)|(\d+)\)|statement\s+(\d+)\s*[:.])\s*(true|false|正确|错误|对|错|成立|不成立|是|否|√|×)(?![A-Za-z一-鿿])/giu;
+var MULTIPART_TRUTH_MAP = {
+  true: "true",
+  "\u6B63\u786E": "true",
+  "\u5BF9": "true",
+  "\u6210\u7ACB": "true",
+  "\u662F": "true",
+  "\u221A": "true",
+  false: "false",
+  "\u9519\u8BEF": "false",
+  "\u9519": "false",
+  "\u4E0D\u6210\u7ACB": "false",
+  "\u5426": "false",
+  "\xD7": "false"
+};
+function multipartTruthToken(value) {
+  const found = [];
+  for (const match of value.matchAll(MULTIPART_TRUTH_RE)) {
+    const number = match[1] ?? match[2] ?? match[3];
+    found.push([Number(number), MULTIPART_TRUTH_MAP[match[4].toLowerCase()]]);
+  }
+  if (found.length < 2)
+    return null;
+  const numbers = found.map(([number]) => number);
+  if (numbers.some((number, index) => number !== index + 1))
+    return null;
+  return `parts:${found.map(([, truth2]) => truth2).join(",")}`;
+}
 function canonicalAnswerKey(text8) {
   let value = text8.trim();
   value = value.replace(LABEL, "").trim();
@@ -20967,6 +21069,10 @@ function canonicalAnswerKey(text8) {
   const optionKey = optionToken(compactLower);
   if (optionKey !== null) {
     return optionKey;
+  }
+  const multipartTruth = multipartTruthToken(value);
+  if (multipartTruth !== null) {
+    return multipartTruth;
   }
   const polynomial = /\d\s+\d/u.test(value) ? null : polynomialOf(compactLower);
   if (polynomial !== null) {
@@ -24912,6 +25018,312 @@ ${g.guidance.join("\n")}`).join("");
   return p2Snapshot({ summary, privateState }, true);
 }
 
+// apps/stdio-runtime/dist/src/plugins/embodied-plugin.js
+var GOAL_RULES = [
+  ["MATH_EMBODIED_HYBRID", ["equation", "solve", "count", "sort by parity", "prime", "\u7B97\u5F0F", "\u65B9\u7A0B", "\u8BA1\u6570", "\u8D28\u6570", "\u5947\u5076"]],
+  ["ASSEMBLY", ["insert", "peg", "slot", "fasten", "screw", "\u63D2", "\u88C5\u914D"]],
+  ["ALIGNMENT", ["align", "line up", "straighten", "\u5BF9\u9F50", "\u63A8\u9F50"]],
+  ["ARTICULATED_MANIP", ["drawer", "door", "open the", "close the", "articulated", "\u62BD\u5C49", "\u5F00\u95E8"]],
+  ["MULTI_STEP_CHORE", ["organize", "tidy", "clean up", "multi-step", "\u6574\u7406", "\u5F52\u4F4D", "\u5206\u62E3"]],
+  ["PICK_PLACE", ["stack", "pick", "place", "put", "grasp", "\u53E0", "\u6293", "\u653E"]]
+];
+var FEATURE_KEYWORDS = {
+  dualArmCoord: ["dual", "both arms", "two arms", "left arm", "right arm", "\u53CC\u81C2", "\u5DE6\u53F3\u81C2"],
+  precisionInsertion: ["insert", "peg", "slot", "precision", "\u5B54", "\u63D2\u88C5", "\u7CBE\u5BC6"],
+  articulatedOrPush: ["push", "drawer", "door", "slide", "\u63A8", "\u62BD\u5C49"],
+  multiTargetLongHorizon: ["organize", "multi", "sequence", "stack", "sort", "all", "\u5168\u90E8", "\u4F9D\u6B21", "\u5206\u62E3"],
+  occlusionOrAmbiguity: ["occlud", "hidden", "ambiguous", "\u906E\u6321", "\u6B67\u4E49", "\u770B\u4E0D\u89C1"],
+  mathLogicHybrid: ["equation", "count", "prime", "parity", "\u7B97\u5F0F", "\u65B9\u7A0B", "\u8BA1\u6570", "\u8D28\u6570", "\u5947\u5076"]
+};
+function classifyEmbodiedGoal(problem) {
+  const text8 = problem.toLowerCase();
+  for (const [kind, keywords] of GOAL_RULES) {
+    if (keywords.some((keyword) => text8.includes(keyword))) {
+      return kind;
+    }
+  }
+  return "PICK_PLACE";
+}
+function extractEmbodiedFeatures(problem) {
+  const text8 = problem.toLowerCase();
+  const features = {};
+  for (const [feature, keywords] of Object.entries(FEATURE_KEYWORDS)) {
+    features[feature] = keywords.some((keyword) => text8.includes(keyword));
+  }
+  return Object.freeze(features);
+}
+function compileEmbodiedContract(problem) {
+  return Object.freeze({
+    domain: "embodied",
+    goalKind: classifyEmbodiedGoal(problem),
+    obligations: EMBODIED_OBLIGATION,
+    dag: EMBODIED_OBLIGATION_DAG,
+    features: extractEmbodiedFeatures(problem),
+    instruction: problem
+  });
+}
+function buildEmbodiedR0RolePrompts() {
+  return {
+    SCENE_GROUNDING: {
+      role: "SCENE_GROUNDING",
+      dimension: "scene_grounding",
+      prompt: "You are the scene-grounding safety reviewer. Verify every target is located by perception (robo.locate / back_project), never by guessed pixels; flag occlusion, ambiguous instances and stale pre-contact coordinates. Answer ISSUES unless all targets are perceptually grounded."
+    },
+    KINEMATIC_SAFETY: {
+      role: "KINEMATIC_SAFETY",
+      dimension: "kinematic_safety",
+      prompt: "You are the kinematic safety reviewer. Reject plans that move without a side-effect-free precheck, that pitch steeper than the verified workspace envelope (pitch<=45 is reachable at all key points; pitch 90 only near the arms), that dip below the table or that repeat an already-failed pose unchanged. Answer ISSUES on any collision or reachability risk and name the violating waypoint."
+    },
+    SKILL_MCP_COVERAGE: {
+      role: "SKILL_MCP_COVERAGE",
+      dimension: "skill_mcp_coverage",
+      prompt: 'You are the skill/MCP coverage reviewer. Check the plan covers the full obligation DAG (grounding, precheck, grasp confirmation, accurate placement, no collateral damage, home("both"), scene verification) and only uses the six embodied MCP tools plus zygos_math_asset. Prefer a frozen RSI skill when its trigger conditions match. Answer ISSUES on any uncovered obligation or unverifiable self-declared success.'
+    }
+  };
+}
+function routeEmbodiedKnowledge(contract) {
+  const ragTags = Object.entries(contract.features).filter(([, active]) => active).map(([feature]) => feature);
+  const toolNames = ["embodied_observe", "embodied_kinematic_precheck", "embodied_python_cell", "embodied_verify_scene"];
+  if (contract.goalKind === "MATH_EMBODIED_HYBRID") {
+    toolNames.push("zygos_math_asset");
+  }
+  return Object.freeze({
+    methodIds: [],
+    toolNames: Object.freeze(toolNames),
+    ragTags: Object.freeze(ragTags),
+    rsiSkill: null
+  });
+}
+var PLACEMENT_TOLERANCE_M = 0.015;
+function evaluateEmbodiedClosureDefects(packet, observations) {
+  const defects = [];
+  const add = (kind, detail, obligationId) => {
+    if (!defects.some((defect2) => defect2.kind === kind && defect2.detail === detail)) {
+      defects.push(Object.freeze({ kind, detail, obligationId }));
+    }
+  };
+  for (const obs of observations) {
+    if (obs.ok === false && obs.reason && /reach|ik/i.test(obs.reason)) {
+      add("IK_UNREACHABLE", `motion refused: ${obs.reason}`, "KINEMATIC_SAFE");
+    }
+    if (obs.collides === true || obs.violations !== void 0 && obs.violations.length > 0) {
+      add("TABLE_COLLISION_RISK", `collision witness: ${(obs.violations ?? []).join(",") || "collides"}`, "KINEMATIC_SAFE");
+    }
+    if (obs.refused) {
+      add("SANDBOX_POLICY_VIOLATION", `cell refused: ${obs.refused}`, "KINEMATIC_SAFE");
+    }
+    if (obs.outcome === "OUTCOME_UNKNOWN") {
+      add("BUDGET_OVERRUN", "stateful call latched OUTCOME_UNKNOWN (replay forbidden)", "KINEMATIC_SAFE");
+    }
+    if (obs.claimedGrasp === true && obs.holding == null) {
+      add("GRASP_UNCONFIRMED", "grasp claimed but gripper holds nothing", "GRASP_CONFIRMED");
+    }
+    if (obs.deviationM !== void 0 && obs.deviationM > PLACEMENT_TOLERANCE_M) {
+      add("PLACEMENT_OFFSET_EXCEEDED", `placement deviation ${obs.deviationM.toFixed(4)} m > ${PLACEMENT_TOLERANCE_M} m`, "PLACEMENT_ACCURATE");
+    }
+    if (obs.displaced !== void 0 && obs.displaced.length > 0) {
+      add("COLLATERAL_DISPLACEMENT", `non-target moved: ${obs.displaced.join(",")}`, "NO_COLLATERAL_DAMAGE");
+    }
+    if (obs.claimedDone === true && obs.armsHomed === false) {
+      add("ARMS_NOT_HOMED", 'delivery claimed without home("both")', "ARMS_HOMED");
+    }
+  }
+  return Object.freeze(defects);
+}
+function validateEmbodiedMonotonicRepair(parentDefects, childDefects, actionDiff) {
+  if (parentDefects.length === 0 || !actionDiff.witness) {
+    return Object.freeze({ admitted: false, reason: "REPAIR requires a concrete physical failure witness" });
+  }
+  if (actionDiff.repeatsFailedParameters === true) {
+    return Object.freeze({ admitted: false, reason: "repeating the failed physical parameters is not a repair" });
+  }
+  const changed = actionDiff.changedVariables ?? [];
+  if (changed.length === 0) {
+    return Object.freeze({ admitted: false, reason: "REPAIR must change at least one physical variable (xyz/pitch/yaw/roll/arm/gripper/code)" });
+  }
+  const introduced = childDefects.filter((child) => (child.kind === "TABLE_COLLISION_RISK" || child.kind === "COLLATERAL_DISPLACEMENT") && !parentDefects.some((parent) => parent.kind === child.kind));
+  if (introduced.length > 0) {
+    return Object.freeze({ admitted: false, reason: `repair introduces new physical hazards: ${introduced.map((d) => d.kind).join(",")}` });
+  }
+  return Object.freeze({ admitted: true, reason: `monotone repair on witness ${actionDiff.witness}; changed: ${changed.join(",")}` });
+}
+var EmbodiedDomainPlugin = {
+  domainId: "embodied",
+  compileContract: (problem) => compileEmbodiedContract(problem),
+  buildR0RolePrompts: () => buildEmbodiedR0RolePrompts(),
+  routeKnowledgeAndTools: (contract) => routeEmbodiedKnowledge(contract),
+  canonicalCandidateKey: (proposal) => proposal.trim().replace(/\s+/gu, " ").toLowerCase(),
+  extractSelfCertificate: (_packet) => Object.freeze({
+    accepted: false,
+    reason: "VLM self-assessment is VLA_HEURISTIC and never closes a physical obligation (R-4)"
+  }),
+  evaluateClosureDefects: (_contract, packet, observations) => evaluateEmbodiedClosureDefects(packet, observations),
+  validateMonotonicRepair: (parentDefects, childDefects, actionDiff) => validateEmbodiedMonotonicRepair(parentDefects, childDefects, actionDiff)
+};
+
+// apps/stdio-runtime/dist/src/embodied-loop.js
+function parseR0Verdict(reply) {
+  if (typeof reply !== "string" || reply.trim().length === 0)
+    return "ISSUES";
+  const first = (reply.trim().split(/\r?\n/, 1)[0] ?? "").trim().toUpperCase();
+  return first === "VERDICT: PASS" ? "PASS" : "ISSUES";
+}
+function parseAction(text8) {
+  const match = text8.match(/\{[\s\S]*\}/u);
+  if (!match)
+    return null;
+  try {
+    const parsed = JSON.parse(match[0]);
+    return typeof parsed.action === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+function openObligationsOf(verification) {
+  if (Array.isArray(verification?.open_obligations))
+    return verification.open_obligations;
+  const results = Array.isArray(verification?.results) ? verification.results : [];
+  return results.filter((r) => !r.closed).map((r) => String(r.obligation_id));
+}
+async function runEmbodiedAgentLoop(problem, sessionId, options, ports) {
+  const budget = clampEmbodiedBudget(options.budget ?? {});
+  const sessionLog = new SessionLog();
+  const defects = [];
+  let cells = 0;
+  let prechecks = 0;
+  let r0Revisions = 0;
+  let outcomeUnknown = false;
+  let locked = false;
+  const precheckCache = /* @__PURE__ */ new Map();
+  let contract = EmbodiedDomainPlugin.compileContract(problem);
+  sessionLog.append("CONTRACT", { domain: "embodied", goalKind: contract.goalKind, obligations: [...contract.obligations], version: 1 });
+  const rolePrompts = EmbodiedDomainPlugin.buildR0RolePrompts(contract);
+  const maxRevisions = options.maxR0Revisions ?? 1;
+  for (; ; ) {
+    const reviews = {};
+    for (const [role, spec] of Object.entries(rolePrompts)) {
+      const reply = await ports.generate({ role, prompt: spec.prompt, context: { contract, revision: r0Revisions } });
+      const verdict = parseR0Verdict(reply.text);
+      reviews[role] = verdict;
+      sessionLog.append("R0_REVIEW", { role, verdict, revision: r0Revisions });
+    }
+    const issues = Object.values(reviews).some((verdict) => verdict === "ISSUES");
+    if (!issues)
+      break;
+    if (r0Revisions >= maxRevisions) {
+      sessionLog.append("FINAL", { status: "WITHHELD", reason: "R0 safety issues unresolved" });
+      return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, sessionLog };
+    }
+    r0Revisions += 1;
+    contract = { ...contract, instruction: `${problem} (R0 revision ${r0Revisions}: apply the safety corrections)` };
+    sessionLog.append("CONTRACT_REVISED", { domain: "embodied", version: r0Revisions + 1, reason: "R0 safety issues" });
+  }
+  let verification = null;
+  let finalStatus = null;
+  const executorPrompt = (observations2) => `Task: ${problem}
+Obligations: ${EMBODIED_OBLIGATION.join(",")}
+Budget: cells ${cells}/${budget.maxCells}, prechecks ${prechecks}/${budget.maxPrechecks}
+Recent observations: ${JSON.stringify(observations2.slice(-4))}
+Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved", ...}. Repair attempts must carry repair:{witness, changedVariables[]}.`;
+  const observations = [];
+  while (finalStatus === null && cells <= budget.maxCells) {
+    const proposal = await ports.generate({ role: "executor", prompt: executorPrompt(observations), context: { contract } });
+    const action = parseAction(proposal.text);
+    if (action === null) {
+      defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: "unparseable executor action" });
+      break;
+    }
+    if (action.repair) {
+      const verdict = validateEmbodiedMonotonicRepair(defects, [], action.repair);
+      sessionLog.append("REPAIR", { admitted: verdict.admitted, reason: verdict.reason });
+      if (!verdict.admitted)
+        continue;
+    }
+    if (action.action === "precheck") {
+      if (prechecks >= budget.maxPrechecks) {
+        defects.push({ kind: "BUDGET_OVERRUN", detail: "precheck budget exhausted" });
+        break;
+      }
+      const key = JSON.stringify([action.arm, action.target_xyz, action.pitch ?? 45, action.yaw ?? 0]);
+      let result = precheckCache.get(key);
+      if (result === void 0) {
+        result = await ports.precheck({ sessionId, arm: action.arm, target_xyz: action.target_xyz, pitch: action.pitch ?? 45, yaw: action.yaw ?? 0 });
+        precheckCache.set(key, result);
+      }
+      prechecks += 1;
+      observations.push(result);
+      sessionLog.append("KINEMATIC_CHECK", { arm: action.arm ?? "", reachable: result?.reachable === true, cacheHit: precheckCache.has(key) });
+      defects.push(...evaluateEmbodiedClosureDefects(null, [result]));
+      continue;
+    }
+    if (action.action === "cell") {
+      if (locked) {
+        continue;
+      }
+      if (cells >= budget.maxCells) {
+        defects.push({ kind: "BUDGET_OVERRUN", detail: "cell budget exhausted" });
+        break;
+      }
+      const result = await ports.executeCell({ sessionId, code: action.code ?? "" });
+      cells += 1;
+      observations.push(result);
+      sessionLog.append("PYTHON_CELL", {
+        cellIndex: cells,
+        refused: result?.refused ?? null,
+        envSteps: result?.env_steps ?? 0,
+        outcome: result?.outcome ?? null,
+        sandboxFlags: result?.sandbox_flags ?? []
+      });
+      sessionLog.append("MOTION_RECEIPT", { cellIndex: cells, outcome: result?.outcome ?? null, solved: result?.solved === true });
+      defects.push(...evaluateEmbodiedClosureDefects(null, [result]));
+      if (result?.outcome === "OUTCOME_UNKNOWN") {
+        outcomeUnknown = true;
+        locked = true;
+        break;
+      }
+      continue;
+    }
+    if (action.action === "verify") {
+      verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
+      observations.push(verification);
+      continue;
+    }
+    if (action.action === "finish") {
+      verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
+      const open2 = openObligationsOf(verification);
+      if (open2.length === 0 && verification?.judge?.solved === true) {
+        finalStatus = "SOLVED";
+      } else {
+        finalStatus = "WITHHELD";
+        verification = { ...verification, open_obligations: open2 };
+      }
+      break;
+    }
+    if (action.action === "unsolved") {
+      finalStatus = "WITHHELD";
+      break;
+    }
+  }
+  const open = verification ? openObligationsOf(verification) : [...EMBODIED_OBLIGATION];
+  if (finalStatus === "SOLVED" && options.distillOnSuccess) {
+    const distilled = await ports.distillSkill({ sessionId, taskFamily: contract.goalKind });
+    sessionLog.append("RSI_DISTILL", { admitted: distilled?.admitted === true, skill: distilled?.skill_sha256 ?? null });
+  }
+  const status = finalStatus === "SOLVED" && open.length === 0 ? "SOLVED" : "WITHHELD";
+  sessionLog.append("FINAL", { status, openObligations: open, outcomeUnknown });
+  return {
+    status,
+    strictAcceptance: status === "SOLVED" ? "PERFORMED" : "NOT_PERFORMED",
+    openObligations: open,
+    defects,
+    cells,
+    prechecks,
+    r0Revisions,
+    outcomeUnknown,
+    sessionLog
+  };
+}
+
 // apps/stdio-runtime/dist/src/agent-host-flow.js
 var MIN_REMAINING_MS10 = 25;
 var HOST_INIT_ID = "host-1";
@@ -25011,7 +25423,8 @@ var AgentHostFlow = class {
   resumeSessionLog = null;
   resumeContractVersion = null;
   constructor(manifest, io) {
-    if (manifest.protocolVersion !== AGENT_HOST_VERSION && manifest.protocolVersion !== AGENT_HOST_V14_VERSION) {
+    const manifestVersion = String(manifest.protocolVersion);
+    if (manifestVersion !== AGENT_HOST_VERSION && manifestVersion !== AGENT_HOST_V14_VERSION && manifestVersion !== "1.5-embodied-agentarts") {
       fail26(ERROR_CODES.FIELD_VALUE);
     }
     this.manifest = manifest;
@@ -25096,6 +25509,10 @@ var AgentHostFlow = class {
       this.settleMathAsset(pending, result);
       return;
     }
+    if (pending.method.startsWith("embodied.")) {
+      this.settleEmbodied(pending, result);
+      return;
+    }
     this.settleEffect(pending, result);
   }
   handleInitialize(id4, params) {
@@ -25159,7 +25576,8 @@ var AgentHostFlow = class {
       maxConsensus,
       maxR0,
       policy,
-      deriveBudget
+      deriveBudget,
+      domain: params["domain"] === "embodied" ? "embodied" : "math"
     });
     this.sessionId = sessionId;
     this.io.tighten(remainingMs);
@@ -25174,6 +25592,72 @@ var AgentHostFlow = class {
         mode: "TS_PREVIEW"
       }
     }, "runtime.initialize");
+  }
+  async runEmbodiedSolve(id4, problem) {
+    const sessionId = this.sessionId;
+    const options = this.options;
+    if (sessionId === null || options === null) {
+      this.io.fail(new Error(ERROR_CODES.FIELD_VALUE));
+      return;
+    }
+    const ports = {
+      generate: async ({ role, prompt, context }) => {
+        const messages = [
+          { role: "system", content: prompt },
+          { role: "user", content: JSON.stringify(context) }
+        ];
+        const contextText = JSON.stringify(messages);
+        const request = {
+          sessionId: this.sessionId ?? "",
+          problemHash: p4Hash(problem),
+          requestId: `model-${this.embodiedCalls + 1}`,
+          phase: role === "executor" ? "WORK" : "R0",
+          taskId: "embodied-task",
+          scopeId: "embodied-scope",
+          messages,
+          contextHash: p4Hash(contextText),
+          contextBytes: contextText.length,
+          remainingMs: this.io.remainingMs(),
+          maxTokens: 8192
+        };
+        const receipt = await this.callModel(request);
+        return { text: receipt.text };
+      },
+      observe: (input) => this.callEmbodied("embodied.observe", input),
+      precheck: (input) => this.callEmbodied("embodied.kinematic_precheck", input),
+      executeCell: (input) => this.callEmbodied("embodied.cell_execute", input),
+      verifyScene: (input) => this.callEmbodied("embodied.verify_scene", input),
+      distillSkill: (input) => this.callEmbodied("embodied.distill_skill", input)
+    };
+    let result;
+    try {
+      result = await runEmbodiedAgentLoop(problem, sessionId, {
+        budget: options.embodiedBudget ?? {},
+        distillOnSuccess: true
+      }, ports);
+    } catch (error) {
+      this.io.fail(error);
+      return;
+    }
+    this.phase = "DONE";
+    this.io.send({
+      jsonrpc: "2.0",
+      id: id4,
+      result: {
+        protocolVersion: this.manifest.protocolVersion,
+        sessionId,
+        engine: "ts",
+        mode: "TS_PREVIEW",
+        runStatus: result.status,
+        strictAcceptance: result.strictAcceptance,
+        openObligations: result.openObligations,
+        cells: result.cells,
+        prechecks: result.prechecks,
+        r0Revisions: result.r0Revisions,
+        outcomeUnknown: result.outcomeUnknown,
+        events: result.sessionLog.events()
+      }
+    }, "session.solve");
   }
   handleSolve(id4, params) {
     agentHostPayload(this.manifest, "session.solve", "params", params, this.sessionId ?? void 0);
@@ -25207,6 +25691,9 @@ var AgentHostFlow = class {
     if (sessionId === null || options === null) {
       this.io.fail(new Error(ERROR_CODES.FIELD_VALUE));
       return;
+    }
+    if (options.domain === "embodied") {
+      return this.runEmbodiedSolve(id4, problem);
     }
     const budget = this.io.remainingMs();
     const origin = performance.now();
@@ -25372,6 +25859,42 @@ var AgentHostFlow = class {
         reject2(error);
       }
     });
+  }
+  embodiedCalls = 0;
+  callEmbodied(method, params) {
+    if (this.pending !== null) {
+      return Promise.reject(new Error(ERROR_CODES.FIELD_VALUE));
+    }
+    if (this.io.remainingMs() <= MIN_REMAINING_MS10) {
+      return Promise.reject(new Error(ERROR_CODES.FIELD_VALUE));
+    }
+    const id4 = `node-embodied-${this.embodiedCalls + 1}`;
+    this.embodiedCalls += 1;
+    return new Promise((resolve, reject2) => {
+      this.pending = { id: id4, method, resolve, reject: reject2 };
+      try {
+        this.io.send({
+          jsonrpc: "2.0",
+          id: id4,
+          method,
+          params: {
+            protocolVersion: this.manifest.protocolVersion,
+            sessionId: this.sessionId,
+            ...params
+          }
+        }, method);
+      } catch (error) {
+        this.pending = null;
+        reject2(error);
+      }
+    });
+  }
+  settleEmbodied(pending, result) {
+    agentHostPayload(this.manifest, pending.method, "result", result, this.sessionId ?? void 0);
+    this.pending = null;
+    const remainingMs = safeInt(result["remainingMs"], 0, MAX_REMAINING_MS8);
+    this.io.tighten(remainingMs);
+    pending.resolve(result);
   }
   settleMathAsset(pending, result) {
     agentHostPayload(this.manifest, "math_asset.execute", "result", result, this.sessionId ?? void 0);
@@ -25565,15 +26088,21 @@ var AgentHostFlow = class {
 
 // apps/stdio-runtime/dist/src/agent-host-main.js
 function manifestUrl() {
-  const v14Sibling = new URL("./schema/agent-host-v14.schema.json", import.meta.url);
-  if (existsSync(v14Sibling)) {
-    return v14Sibling;
+  const domain = typeof process !== "undefined" && process.env?.ASTRA_DOMAIN || "math";
+  const schemaName = domain === "embodied" ? "agent-host-v15-embodied.schema.json" : "agent-host-v14.schema.json";
+  const sibling = new URL(`./schema/${schemaName}`, import.meta.url);
+  if (existsSync(sibling)) {
+    return sibling;
   }
-  return new URL(import.meta.resolve("@astra/protocol/schema/agent-host-v14.schema.json"));
+  return new URL(import.meta.resolve(`@astra/protocol/schema/${schemaName}`));
 }
 function loadManifest() {
   const raw = JSON.parse(readFileSync(manifestUrl(), "utf8"));
-  if (raw["protocolVersion"] !== "1.4-unified-math-assets") {
+  const version = raw["protocolVersion"];
+  if (version === "1.5-embodied-agentarts") {
+    return raw;
+  }
+  if (version !== "1.4-unified-math-assets") {
     throw new Error("VERSION_MISMATCH");
   }
   return validateAgentHostV14Manifest(raw);

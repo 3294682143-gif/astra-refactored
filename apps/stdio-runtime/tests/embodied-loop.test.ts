@@ -36,7 +36,7 @@ function portsFor(script: Script) {
         return { text: next };
       }
       const revision = (context as any)?.revision ?? 0;
-      return { text: script.r0 ? script.r0(role, revision) : "PASS" };
+      return { text: script.r0 ? script.r0(role, revision) : "VERDICT: PASS" };
     },
     observe: () => ({}),
     precheck: (input) => {
@@ -74,7 +74,7 @@ test("Gate2 happy path: precheck -> cell -> verified finish with RSI distill", a
 
 test("Gate2 R0 rejects a table-collision plan and admits the revised contract", async () => {
   const { ports } = portsFor({
-    r0: (role, revision) => (role === "KINEMATIC_SAFETY" && revision === 0 ? "ISSUES: pitch 90 collides with the table" : "PASS"),
+    r0: (role, revision) => (role === "KINEMATIC_SAFETY" && revision === 0 ? "VERDICT: ISSUES\npitch 90 collides with the table" : "VERDICT: PASS"),
   });
   const result = await runEmbodiedAgentLoop("stack the blocks", "s2", {}, ports);
   assert.equal(result.r0Revisions, 1);
@@ -83,7 +83,7 @@ test("Gate2 R0 rejects a table-collision plan and admits the revised contract", 
 });
 
 test("Gate2 unresolved R0 issues withhold without any physical execution", async () => {
-  const { ports, calls } = portsFor({ r0: () => "ISSUES: unsafe plan" });
+  const { ports, calls } = portsFor({ r0: () => "VERDICT: ISSUES\nunsafe plan" });
   const result = await runEmbodiedAgentLoop("stack the blocks", "s3", {}, ports);
   assert.equal(result.status, "WITHHELD");
   assert.equal(result.strictAcceptance, "NOT_PERFORMED");

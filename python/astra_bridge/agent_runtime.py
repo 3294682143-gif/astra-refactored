@@ -30,6 +30,7 @@ from .agent_host import (
 )
 from . import host_carriers, host_checkpoint
 from .agent_protocol import (
+    AGENT_HOST_V15_EMBODIED_VERSION,
     AGENT_HOST_VERSION,
     load_manifest,
     payload,
@@ -612,6 +613,9 @@ class AgentRuntime:
         python_sandbox_profile=None,
         generated_python_gate=None,
         observer=None,
+        domain="math",
+        max_cells=24,
+        max_prechecks=32,
     ):
         if not _is_int(max_model_calls) or not 0 <= max_model_calls <= 256:
             raise ValueError("invalid max_model_calls")
@@ -641,6 +645,20 @@ class AgentRuntime:
             raise ValueError("invalid node")
         if mode not in host_carriers.MODES:
             raise ValueError("invalid mode")
+        # P0 third-round fix: the formal AgentArts embodied entry passes
+        # `domain="embodied"` plus embodied budget knobs.  These parameters
+        # must be validated at construction time and then forwarded through
+        # options into the v1.5 initialize frame; the Host clamps them so a
+        # model or client can never widen the authorised envelope.
+        if not isinstance(domain, str) or domain.strip().lower() not in ("math", "embodied"):
+            raise ValueError("invalid domain")
+        if not _is_int(max_cells) or not 1 <= max_cells <= 40:
+            raise ValueError("invalid max_cells")
+        if not _is_int(max_prechecks) or not 0 <= max_prechecks <= 64:
+            raise ValueError("invalid max_prechecks")
+        self.domain = domain.strip().lower()
+        self.max_cells = max_cells
+        self.max_prechecks = max_prechecks
         self.max_model_calls = max_model_calls
         self.max_work_units = max_work_units
         self.max_effects = max_effects
@@ -728,6 +746,11 @@ class AgentRuntime:
                 "problemSeconds": self.problem_seconds,
                 "node": self.node,
                 "deriveBudget": self.derive_budget,
+                # P0 third-round: explicit domain + embodied budgets captured
+                # at construction so an in-flight mutation cannot widen them.
+                "domain": self.domain,
+                "maxCells": self.max_cells,
+                "maxPrechecks": self.max_prechecks,
             }
             resume = None
             if resume_checkpoint is not None:
@@ -850,6 +873,9 @@ class AgentRuntime:
             return self._unsolved(started, "OUTCOME_UNKNOWN", False)
         deadline = started + options["problemSeconds"]
         try:
+            # P0 third-round: domain comes from the captured options (which the
+            # constructor validated); the environment variable is only a
+            # fallback when an older caller left options untouched.
             domain = (options.get("domain") or os.environ.get("ASTRA_DOMAIN", "math")).strip().lower()
             if domain == "embodied":
                 from .agent_protocol import load_v15_manifest
@@ -887,6 +913,13 @@ class AgentRuntime:
             "maxR0": options["maxR0"],
             "policy": options["policy"],
             "deriveBudget": options["deriveBudget"],
+            # P1 third-round: Host-side clamp on the embodied budget.  Even if
+            # a future code path bypasses the AgentRuntime constructor
+            # validation, the Host will refuse to forward an out-of-range
+            # budget to Node, so the authorised envelope cannot be widened by
+            # a model, a client, or a resume payload.
+            "maxCells": min(max(1, int(options.get("maxCells", 24))), 40),
+            "maxPrechecks": min(max(0, int(options.get("maxPrechecks", 32))), 64),
             # G7/PR7 Slice 7d: always present; None on the default path.
             "resumeSessionLog": None,
             "resumeContractVersion": None,
@@ -947,8 +980,20 @@ class AgentRuntime:
                 "maxR0": options["maxR0"],
                 "policy": options["policy"],
                 "deriveBudget": options["deriveBudget"],
-                "domain": domain,
             }
+            # P0 third-round fix: only the v1.5 embodied manifest admits the
+            # `domain` field on `runtime.initialize`.  The frozen v1.4 schema
+            # declares `additionalProperties: false` without `domain`, so
+            # unconditionally writing it broke the math Host->Node handshake
+            # with `EXTRA_FIELD @ spawn`.  v1.4 keeps byte-identical init.
+            if manifest["protocolVersion"] == AGENT_HOST_V15_EMBODIED_VERSION:
+                init["domain"] = domain
+                # P1 third-round: forward the validated embodied budget caps
+                # so the Node EmbodiedBudgetPolicy enforces them.  The Host
+                # re-clamps on receipt so a model or client cannot widen the
+                # envelope the supervisor authorised.
+                init["maxCells"] = options["maxCells"]
+                init["maxPrechecks"] = options["maxPrechecks"]
             solve = {
                 **common,
                 "problem": problem,

@@ -42,6 +42,37 @@ def main() -> int:
         "(observe / kinematic_precheck / cell_execute / verify_scene / distill_skill)."
     )
     methods = schema["methods"]
+
+    # P0 third-round fix: the inherited v1.4 methods must not keep the v1.4
+    # protocolVersion.const inside a v1.5 manifest.  Rewrite every
+    # `protocolVersion.const` (params AND result) to V15 so the whole manifest
+    # is internally consistent; otherwise Python schema validation rejects
+    # `runtime.initialize` / `session.solve` / `session.stop` /
+    # `model.generate` under v1.5, and Host `_common()` would still emit v1.4
+    # frames that v1.5 result schemas reject with VERSION_MISMATCH.
+    v14 = "1.4-unified-math-assets"
+
+    def _rewrite(node):
+        if isinstance(node, dict):
+            if node.get("const") == v14:
+                node["const"] = V15
+            for value in node.values():
+                _rewrite(value)
+        elif isinstance(node, list):
+            for item in node:
+                _rewrite(item)
+
+    _rewrite(methods)
+
+    # P0/P1 third-round: the v1.5 initialize admits the embodied domain tag
+    # and the embodied budget knobs so the Node side can construct its
+    # EmbodiedBudgetPolicy from validated data.  Numbers stay integers (the
+    # protocol validator does not accept `number`).
+    init_props = methods["runtime.initialize"]["params"]["properties"]
+    init_props["domain"] = {"type": "string", "enum": ["math", "embodied"]}
+    init_props["maxCells"] = {"type": "integer", "minimum": 1, "maximum": 40}
+    init_props["maxPrechecks"] = {"type": "integer", "minimum": 0, "maximum": 64}
+
     methods["embodied.observe"] = embodied_method(
         {"cameras": {"type": "array"}, "includeImages": {"type": "boolean"},
          "include_images": {"type": "boolean"}, "taskFamily": {"type": "string"},
