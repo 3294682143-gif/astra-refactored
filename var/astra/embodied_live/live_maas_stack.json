@@ -14,7 +14,7 @@
       "ARMS_HOMED",
       "SCENE_VERIFIED"
     ],
-    "planner_calls": 14,
+    "planner_calls": 15,
     "total_tokens": 0,
     "defects": [],
     "event_count": 14,
@@ -37,12 +37,12 @@
     },
     {
       "kind": "M1_PLAN",
-      "chars": 1976
+      "chars": 1913
     },
     {
       "kind": "R0_REVIEW",
       "role": "SCENE_GROUNDING",
-      "verdict": "PASS",
+      "verdict": "ISSUES",
       "revision": 0
     },
     {
@@ -70,13 +70,13 @@
     {
       "kind": "R0_REVIEW",
       "role": "KINEMATIC_SAFETY",
-      "verdict": "ISSUES",
+      "verdict": "PASS",
       "revision": 1
     },
     {
       "kind": "R0_REVIEW",
       "role": "SKILL_MCP_COVERAGE",
-      "verdict": "ISSUES",
+      "verdict": "PASS",
       "revision": 1
     },
     {
@@ -98,7 +98,7 @@
     {
       "kind": "R0_REVIEW",
       "role": "SKILL_MCP_COVERAGE",
-      "verdict": "ISSUES",
+      "verdict": "PASS",
       "revision": 2
     },
     {
