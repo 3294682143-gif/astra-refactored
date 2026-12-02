@@ -1,0 +1,110 @@
+{
+  "summary": {
+    "status": "WITHHELD",
+    "cells": 0,
+    "prechecks": 0,
+    "r0_revisions": 2,
+    "outcome_unknown": false,
+    "open_obligations": [
+      "TARGET_GROUNDED",
+      "KINEMATIC_SAFE",
+      "GRASP_CONFIRMED",
+      "PLACEMENT_ACCURATE",
+      "NO_COLLATERAL_DAMAGE",
+      "ARMS_HOMED",
+      "SCENE_VERIFIED"
+    ],
+    "planner_calls": 14,
+    "total_tokens": 0,
+    "defects": [],
+    "event_count": 14,
+    "distill_admitted": null
+  },
+  "events": [
+    {
+      "kind": "CONTRACT",
+      "task": "stack the red, yellow and blue blocks into a tower and home both arms",
+      "obligations": [
+        "TARGET_GROUNDED",
+        "KINEMATIC_SAFE",
+        "GRASP_CONFIRMED",
+        "PLACEMENT_ACCURATE",
+        "NO_COLLATERAL_DAMAGE",
+        "ARMS_HOMED",
+        "SCENE_VERIFIED"
+      ],
+      "version": 1
+    },
+    {
+      "kind": "M1_PLAN",
+      "chars": 1976
+    },
+    {
+      "kind": "R0_REVIEW",
+      "role": "SCENE_GROUNDING",
+      "verdict": "PASS",
+      "revision": 0
+    },
+    {
+      "kind": "R0_REVIEW",
+      "role": "KINEMATIC_SAFETY",
+      "verdict": "ISSUES",
+      "revision": 0
+    },
+    {
+      "kind": "R0_REVIEW",
+      "role": "SKILL_MCP_COVERAGE",
+      "verdict": "ISSUES",
+      "revision": 0
+    },
+    {
+      "kind": "CONTRACT_REVISED",
+      "version": 2
+    },
+    {
+      "kind": "R0_REVIEW",
+      "role": "SCENE_GROUNDING",
+      "verdict": "ISSUES",
+      "revision": 1
+    },
+    {
+      "kind": "R0_REVIEW",
+      "role": "KINEMATIC_SAFETY",
+      "verdict": "ISSUES",
+      "revision": 1
+    },
+    {
+      "kind": "R0_REVIEW",
+      "role": "SKILL_MCP_COVERAGE",
+      "verdict": "ISSUES",
+      "revision": 1
+    },
+    {
+      "kind": "CONTRACT_REVISED",
+      "version": 3
+    },
+    {
+      "kind": "R0_REVIEW",
+      "role": "SCENE_GROUNDING",
+      "verdict": "ISSUES",
+      "revision": 2
+    },
+    {
+      "kind": "R0_REVIEW",
+      "role": "KINEMATIC_SAFETY",
+      "verdict": "PASS",
+      "revision": 2
+    },
+    {
+      "kind": "R0_REVIEW",
+      "role": "SKILL_MCP_COVERAGE",
+      "verdict": "ISSUES",
+      "revision": 2
+    },
+    {
+      "kind": "FINAL",
+      "status": "WITHHELD",
+      "reason": "R0 safety issues unresolved"
+    }
+  ]
+}

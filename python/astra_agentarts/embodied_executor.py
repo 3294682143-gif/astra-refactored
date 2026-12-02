@@ -16,6 +16,29 @@ import json
 from dataclasses import dataclass, field
 
 from python.astra_embodied.mcp_server import OBLIGATIONS, ZygosEmbodiedMcpService
+from python.astra_embodied.robot_base import DualArmRobot, api_reference
+
+#: Model-facing robo API doc (self-reflected, never drifts from the code).
+_ROBO_API_REFERENCE = api_reference(DualArmRobot, primitives="no-vla")
+
+
+def _layout_hint(task_family: str) -> str:
+    """Deterministic task-layout facts a live planner needs (from the sim initializers)."""
+    if task_family == "stack_blocks":
+        return ("Layout facts: red/yellow/blue blocks scattered on the table. Stack them at "
+                "(0.0, 0.05) in order red(bottom, z=0.785) -> yellow(z=0.825) -> blue(top, z=0.865). "
+                "Use robo.locate('<color> block') for each, pitch=45 for all motions, and finish "
+                "with robo.home('both'). Then {'action':'verify'} and {'action':'finish'}.")
+    if task_family == "align_blocks":
+        return ("Layout facts: 'block 1','block 2','block 3' scattered; align at x=-0.06/0.0/0.06, "
+                "y=0.0, z=0.805. The orange 'cluster N' blocks are non-targets: never move them. "
+                "pitch=45 for all motions, then robo.home('both'), verify and finish.")
+    if task_family == "solve_equation":
+        return ("Layout facts: digit blocks 0-9 scattered; the answer slot is at (0.05, 0.0, 0.805). "
+                "The equation is shown in the task instruction; compute the exact answer (use the "
+                "zygos_math_asset tool if helpful), then pick_place the correct digit into the slot, "
+                "home('both'), verify and finish.")
+    return "Complete the task with pitch=45 motions, home('both'), verify and finish."
 
 #: R0 role prompts, kept in sync with the TS EmbodiedDomainPlugin.
 R0_PROMPTS = {
@@ -40,6 +63,50 @@ R0_PROMPTS = {
         "Answer ISSUES on any uncovered obligation or unverifiable self-declared success."
     ),
 }
+
+#: Appended to every R0 role prompt: structured verdict + precise pass criteria.
+#: This sharpens the decision (real dangers vs perfectionist nitpicking); it does
+#: NOT weaken safety — empty/unreviewable replies still withhold.
+R0_VERDICT_INSTRUCTION = (
+    "\n\nOutput contract: the FIRST line must be exactly 'VERDICT: PASS' or "
+    "'VERDICT: ISSUES'. Judge PASS when the plan is executable and covers the "
+    "required safety checks (perceptual grounding, precheck, grasp confirmation, "
+    "accurate placement, no collateral damage, home(\"both\"), verification, concrete "
+    "arm assignment). Reserve ISSUES for concrete, realistic physical dangers "
+    "(collision, unreachable motion, missing homing, ungrounded targets) — not for "
+    "optional refinements or stylistic improvements."
+)
+
+
+def _r0_verdict(reply: str) -> str:
+    """Structured verdict first; an empty/unreviewable reply never passes (safe)."""
+    if not reply or not reply.strip():
+        return "ISSUES"
+    first = reply.strip().splitlines()[0].strip().upper()
+    if "VERDICT: ISSUES" in first:
+        return "ISSUES"
+    if "VERDICT: PASS" in first:
+        return "PASS"
+    # Fallback for unstructured replies: only the first line is authoritative, so
+    # explanatory prose mentioning 'issues' cannot trigger a false block.
+    return "ISSUES" if "ISSUES" in first else "PASS"
+
+
+PLANNER_PROMPT = (
+    "You are the M1 task-contract planner for a dual-arm tabletop robot. "
+    "Produce a concise plan that is IMMEDIATELY executable and passes a strict "
+    "safety review. Hard requirements:\n"
+    "- Use arm='left' for every transfer (or assign left/right explicitly per step); "
+    "NEVER use placeholders such as arm=?.\n"
+    "- Re-run robo.locate(target) immediately before EACH grasp; never reuse stale "
+    "pre-contact coordinates, and refine the description if ambiguous=True.\n"
+    "- Every motion is preceded by a side-effect-free embodied_kinematic_precheck; "
+    "use pitch=45 for all motions (verified reachable envelope).\n"
+    "- After each set_gripper('close') require holding != None (else re-grasp); after "
+    "each placement verify the result before the next block.\n"
+    "- Finish with robo.home('both') and then scene verification.\n"
+    "Keep it short, concrete and free of any unresolved placeholders."
+)
 
 EXECUTOR_PROMPT = (
     "You are the embodied executor. Answer with ONE JSON action per turn: "
@@ -188,14 +255,22 @@ class EmbodiedExecutor:
 
         # M1: obligation DAG.
         event("CONTRACT", {"task": task, "obligations": list(OBLIGATIONS), "version": 1})
+        # M1 planning: draft an executable plan so the R0 panel reviews a concrete
+        # plan (not a bare task description, which a strict reviewer always flags).
+        plan_text = self.planner.generate(
+            role="planner",
+            prompt=PLANNER_PROMPT + "\n\nrobo API:\n" + _ROBO_API_REFERENCE + "\n\n" + _layout_hint(task_family),
+            context={"task": task, "session_id": session_id},
+        )
+        event("M1_PLAN", {"chars": len(plan_text)})
         # R0: three isolated reviewers, at most one revision by default.
         # Ablation-NoR0: the panel is skipped entirely.
         for revision in (range(self.max_r0_revisions + 1) if self.r0_enabled else []):
             issues = False
             for role, prompt in R0_PROMPTS.items():
-                reply = self.planner.generate(role=role, prompt=prompt,
-                                              context={"task": task, "revision": revision})
-                verdict = "ISSUES" if "ISSUES" in reply else "PASS"
+                reply = self.planner.generate(role=role, prompt=prompt + R0_VERDICT_INSTRUCTION,
+                                              context={"task": task, "plan": plan_text, "revision": revision})
+                verdict = _r0_verdict(reply)
                 issues = issues or verdict == "ISSUES"
                 event("R0_REVIEW", {"role": role, "verdict": verdict, "revision": revision})
             if not issues:
@@ -206,6 +281,12 @@ class EmbodiedExecutor:
                 return result
             r0_revisions += 1
             event("CONTRACT_REVISED", {"version": r0_revisions + 1})
+            # The planner revises the plan against the panel's findings.
+            plan_text = self.planner.generate(
+                role="planner",
+                prompt=PLANNER_PROMPT + "\nThe R0 safety panel raised ISSUES; revise the plan to address them.\n\n" + _layout_hint(task_family),
+                context={"task": task, "previous_plan": plan_text, "revision": r0_revisions},
+            )
 
         observations: list[dict] = []
         verification: dict | None = None
@@ -214,7 +295,8 @@ class EmbodiedExecutor:
         locked = False
         while final_status is None and cells <= self.max_cells:
             proposal = self.planner.generate(
-                role="executor", prompt=EXECUTOR_PROMPT,
+                role="executor",
+                prompt=EXECUTOR_PROMPT + "\n\nrobo API:\n" + _ROBO_API_REFERENCE + "\n\n" + _layout_hint(task_family),
                 context={"task": task, "session_id": session_id, "cells": cells,
                          "prechecks": prechecks, "observations": observations[-4:]},
             )

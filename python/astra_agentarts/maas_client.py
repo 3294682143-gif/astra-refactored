@@ -127,6 +127,7 @@ class MaasPlanner:
         self.client = client
         self.calls = 0
         self.total_tokens = 0
+        self.call_log: list[dict] = []
 
     @classmethod
     def from_env(cls):
@@ -142,15 +143,37 @@ class MaasPlanner:
         if image_refs:
             root = context.get("images_root")
             messages = assemble_multimodal_messages(prompt, context, image_refs, images_root=root)
-        payload = self.client.chat(
-            messages=messages, temperature=0.2, max_tokens=2048, thinking_mode=False,
-            stream=True, timeout=120.0, cancellation=_Cancellation(),
-        )
-        self.calls += 1
-        if isinstance(payload, dict):
-            usage = payload.get("usage") or {}
-            self.total_tokens += int(usage.get("total_tokens", 0) or 0)
-        return extract_chat_text(payload)
+        # deepseek-v4.1-flash spends reasoning tokens before visible output:
+        # 2048 was exhausted by reasoning on long prompts (empty content with
+        # finish_reason="length").  The same happens to R0 reviewers at 4096 when
+        # they audit a ~1800-char plan: reasoning starves the verdict line, and an
+        # empty review is safely judged ISSUES.  Give EVERY role 8192 of headroom.
+        max_out = 8192
+        text = ""
+        # Reasoning-token exhaustion is intermittent: a call can return EMPTY
+        # content with finish_reason="length" even at 8192.  An empty reply means
+        # "the review/generation did not finish", NOT "unsafe" — retry the call a
+        # few times instead of letting a starved verdict be misread as a danger.
+        for attempt in range(3):
+            payload = self.client.chat(
+                messages=messages, temperature=0.2, max_tokens=max_out, thinking_mode=False,
+                stream=True, timeout=120.0, cancellation=_Cancellation(),
+            )
+            self.calls += 1
+            if isinstance(payload, dict):
+                usage = payload.get("usage") or {}
+                self.total_tokens += int(usage.get("total_tokens", 0) or 0)
+            text = extract_chat_text(payload)
+            finish = ""
+            if isinstance(payload, dict):
+                choices = payload.get("choices") or []
+                if choices:
+                    finish = str(choices[0].get("finish_reason", ""))
+            self.call_log.append({"role": role, "attempt": attempt, "finish_reason": finish,
+                                  "reply_chars": len(text), "reply_head": text[:400]})
+            if text.strip():
+                return text
+        return text
 
 
 __all__ = [
