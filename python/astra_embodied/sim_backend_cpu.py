@@ -127,7 +127,10 @@ class CpuTabletopDualArmBackend:
                 self.targets[f"{color} block"] = _Target(
                     (0.0, 0.05, kin.TABLE_Z + BLOCK_H / 2 + layer * BLOCK_H))
         elif self.task_family == "align_blocks":
-            spots = self._scatter(3)
+            # 抓放同侧：三个目标位 x=-0.06/0.0/0.06 均落在左臂可达域（seed=3 实测
+            # 左臂能覆盖到 x≈0.10），因此散点也约束在左区与中央，避免"左区散点
+            # + 右区目标"导致的跨区分配 IK 不可达。
+            spots = self._scatter(3, x_range=(-0.20, 0.02), arm="left")
             for index, xy in enumerate(spots):
                 object_id = f"block {index + 1}"
                 self._add_block(object_id, "gray", xy)
@@ -142,7 +145,9 @@ class CpuTabletopDualArmBackend:
             answer = c - a
             self.equation = {"a": a, "c": c, "answer": answer}
             self.instruction = self.instruction or f"{a} + ? = {c}: place the answer digit in the slot"
-            spots = self._scatter(10, x_range=(-0.30, 0.05))
+            # 抓放同侧：目标孔位 x=0.05 在左臂可达域（与 align 的 x=0.06 同侧），
+            # 因此 10 个 digit 都散在左区与中央，使左臂对所有 digit 可抓可放。
+            spots = self._scatter(10, x_range=(-0.30, 0.02), arm="left")
             for digit, xy in enumerate(spots):
                 self._add_block(f"digit {digit}", "blue", xy, digit=digit,
                                 is_target=(digit == answer))
@@ -154,13 +159,16 @@ class CpuTabletopDualArmBackend:
             self.targets["peg"] = _Target((0.0, 0.05, kin.TABLE_Z + BLOCK_H / 2))
         elif self.task_family == "organize_table":
             # 长程分拣归位：工具入盒（左）、耗材入盘（右），同区不同点防重叠。
-            spots = self._scatter(4)
-            for index, xy in enumerate(spots[:2]):
+            # 抓放同侧（与 count_and_sort 同原则）：tool 散左区由左臂抓放、
+            # supply 散右区由右臂抓放，避免跨区分配的几何不可达。
+            tool_spots = self._scatter(2, x_range=(-0.20, -0.04), arm="left")
+            supply_spots = self._scatter(2, x_range=(0.04, 0.20), arm="right")
+            for index, xy in enumerate(tool_spots):
                 object_id = f"tool {index + 1}"
                 self._add_block(object_id, "blue", xy, kind="tool")
                 self.targets[object_id] = _Target(
                     (-0.14 + 0.05 * index, 0.05, kin.TABLE_Z + BLOCK_H / 2))
-            for index, xy in enumerate(spots[2:]):
+            for index, xy in enumerate(supply_spots):
                 object_id = f"supply {index + 1}"
                 self._add_block(object_id, "green", xy, kind="supply")
                 self.targets[object_id] = _Target(

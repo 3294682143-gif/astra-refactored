@@ -17,19 +17,27 @@ import { AgentHostFlow } from "./agent-host-flow.js";
  * package export. This keeps the bundle runnable without node_modules.
  */
 function manifestUrl() {
-    // The active entry is the unified v1.4 runtime. A missing v1.4 schema must
-    // fail closed: silently loading the v1.3 sibling turns a packaging error into
-    // a mixed-version run (Python sends v1.4 initialize, Node answers with a v1.3
-    // FIELD_VALUE, and the Host reports an empty-stream EOF).
-    const v14Sibling = new URL("./schema/agent-host-v14.schema.json", import.meta.url);
-    if (existsSync(v14Sibling)) {
-        return v14Sibling;
+    // v1.5 embodied domain opt-in via ASTRA_DOMAIN=embodied; default stays v1.4.
+    // A missing selected schema must fail closed (no silent sibling fallback).
+    const domain = (typeof process !== "undefined" && process.env?.ASTRA_DOMAIN) || "math";
+    const schemaName = domain === "embodied"
+        ? "agent-host-v15-embodied.schema.json"
+        : "agent-host-v14.schema.json";
+    const sibling = new URL(`./schema/${schemaName}`, import.meta.url);
+    if (existsSync(sibling)) {
+        return sibling;
     }
-    return new URL(import.meta.resolve("@astra/protocol/schema/agent-host-v14.schema.json"));
+    return new URL(import.meta.resolve(`@astra/protocol/schema/${schemaName}`));
 }
 function loadManifest() {
     const raw = JSON.parse(readFileSync(manifestUrl(), "utf8"));
-    if (raw["protocolVersion"] !== "1.4-unified-math-assets") {
+    const version = raw["protocolVersion"];
+    if (version === "1.5-embodied-agentarts") {
+        // v1.5 embodied manifest shares the v1.4 envelope/limits and adds embodied
+        // methods; Python's load_v15_manifest performs the strict method validation.
+        return raw;
+    }
+    if (version !== "1.4-unified-math-assets") {
         throw new Error("VERSION_MISMATCH");
     }
     return validateAgentHostV14Manifest(raw);

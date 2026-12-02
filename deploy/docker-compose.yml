@@ -1,0 +1,48 @@
+# Zygos-Embodied 离线回放（R-6 双保险之路径 B）
+#
+# 默认 service 仅运行 python run_demo.py：校验三份真实 L2/L3 档案的
+# SHA-256 事件链并打印回放摘要，免 Key、免网络、免 Node、免 pip 安装
+# （run_demo.py 只依赖标准库）。
+#
+#   docker compose -f deploy/docker-compose.yml up
+#
+# 可选 cockpit profile：额外启动本地驾驶舱（uvicorn :8000），需要安装
+# requirements-web.txt 中的 starlette/uvicorn/httpx 等依赖；构建期一次性
+# 完成，运行期不再需要外网。
+#
+#   docker compose -f deploy/docker-compose.yml --profile cockpit up
+#
+# 仓库以只读方式挂载到 /app，回放档案不会被容器改写。
+
+services:
+  replay:
+    image: python:3.10-slim-bookworm
+    working_dir: /app
+    volumes:
+      - ../:/app:ro
+    command: ["python", "run_demo.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    # 离线回放无需对外暴露端口、无需访问任何网络资源。
+    network_mode: none
+    read_only: true
+
+  replay-cockpit:
+    profiles: ["cockpit"]
+    image: python:3.10-slim-bookworm
+    working_dir: /app
+    volumes:
+      - ../:/app:ro
+    # 驾驶舱需要 ASGI 依赖；启动期一次性安装，安装成功后即监听 :8000。
+    command:
+      - sh
+      - -c
+      - |
+        pip install --no-cache-dir -r requirements-web.txt -i https://repo.huaweicloud.com/repository/pypi/simple --trusted-host repo.huaweicloud.com && python run_demo.py --serve
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    ports:
+      - "8000:8000"
