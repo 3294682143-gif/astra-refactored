@@ -850,7 +850,12 @@ class AgentRuntime:
             return self._unsolved(started, "OUTCOME_UNKNOWN", False)
         deadline = started + options["problemSeconds"]
         try:
-            manifest = load_manifest()
+            domain = (options.get("domain") or os.environ.get("ASTRA_DOMAIN", "math")).strip().lower()
+            if domain == "embodied":
+                from .agent_protocol import load_v15_manifest
+                manifest = load_v15_manifest()
+            else:
+                manifest = load_manifest()
         except ProtocolError as exc:
             return self._unsolved(started, exc.code, False)
         script = resolve_script()
@@ -942,6 +947,7 @@ class AgentRuntime:
                 "maxR0": options["maxR0"],
                 "policy": options["policy"],
                 "deriveBudget": options["deriveBudget"],
+                "domain": domain,
             }
             solve = {
                 **common,

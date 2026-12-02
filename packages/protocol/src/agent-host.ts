@@ -245,7 +245,7 @@ export function validateLegacyAgentHostManifest(raw: unknown): AgentHostLegacyMa
  */
 export function agentHostPayload(
   manifest: AgentHostAnyManifest,
-  method: AgentHostMethod | AgentHostV14Method,
+  method: AgentHostMethod | AgentHostV14Method | AgentHostV15EmbodiedMethod,
   side: "params" | "result",
   value: unknown,
   sessionId?: string,

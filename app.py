@@ -265,42 +265,68 @@ def _is_embodied_payload(payload: Mapping[str, Any]) -> bool:
 
 
 def _solve_embodied(payload: Mapping[str, Any], problem: str, *, planner=None) -> dict[str, Any]:
-    """具身任务经正式入口进入具身执行器（Python Host 桥接 + v1.5 协议语义）。
+    """具身任务经 Python Host + v1.5 manifest + Node AgentHostFlow 的正式链路。
 
-    治理责任继承：M1 义务 DAG / R0 三审 / 预算夹取 / 义务核验 / 诚实 WITHHELD，
-    candidate_verified=False 永不升级，strictAcceptance 由环境裁判结果决定。
+    生产路径（planner=None）：ReasoningAgent(engine="ts", domain="embodied") →
+    AgentRuntime → Python Host（v1.5 manifest）→ Node AgentHostFlow（域路由）。
+    离线测试路径（planner 注入）：具身执行器用 fake planner 驱动（已验证）。
     """
-    from python.astra_agentarts.embodied_executor import EmbodiedExecutor
-    from python.astra_agentarts.maas_client import MaasPlanner, PlannerNotConfigured
+    if planner is not None:
+        from python.astra_agentarts.embodied_executor import EmbodiedExecutor
 
-    if planner is None:
-        try:
-            planner = MaasPlanner.from_env()
-        except Exception as exc:
-            return {"response": f"MaaS 未配置: {exc}", "status": "error"}
-    executor = EmbodiedExecutor(
-        planner=planner,
-        max_cells=int(payload.get("max_cells", 24)),
-        distill_on_success=True,
-        rsi_reuse=bool(payload.get("rsi_reuse", True)),
-    )
-    result = executor.solve(
-        problem,
-        task_family=str(payload.get("task_family", "stack_blocks")),
-        seed=int(payload.get("seed", 0)),
-    )
+        executor = EmbodiedExecutor(
+            planner=planner,
+            max_cells=int(payload.get("max_cells", 24)),
+            distill_on_success=True,
+            rsi_reuse=bool(payload.get("rsi_reuse", True)),
+        )
+        result = executor.solve(
+            problem,
+            task_family=str(payload.get("task_family", "stack_blocks")),
+            seed=int(payload.get("seed", 0)),
+        )
+        response = {
+            "run_status": result.status,
+            "open_obligations": result.open_obligations,
+            "cells": result.cells,
+            "prechecks": result.prechecks,
+            "r0_revisions": result.r0_revisions,
+            "outcome_unknown": result.outcome_unknown,
+            "rsi_reused": result.rsi_reused,
+            "events": result.events,
+            "candidate_verified": False,
+            "strictAcceptance": "PERFORMED" if result.status == "SOLVED" else "NOT_PERFORMED",
+        }
+        return {"response": response, "status": "success"}
+
+    from mathagent.huawei_maas_client import create_maas_client_from_env
+    from python.astra_bridge.public_chat_port import PublicChatPort
+
+    seconds = float(payload.get("problem_seconds", 600))
+    try:
+        connector = create_maas_client_from_env(connect_seconds=15, read_seconds=180)
+        client = PublicChatPort(connector, request_seconds=seconds)
+        agent = ReasoningAgent(
+            client=client,
+            engine="ts",
+            domain="embodied",
+            problem_seconds=seconds,
+            max_cells=int(payload.get("max_cells", 24)),
+        )
+        result = agent.solve(problem, payload.get("metadata"))
+    except Exception as exc:
+        return {"response": f"具身执行失败: {exc}", "status": "error"}
+    embodied = result.get("response") if isinstance(result.get("response"), dict) else result
     response = {
-        "run_status": result.status,
-        "open_obligations": result.open_obligations,
-        "cells": result.cells,
-        "prechecks": result.prechecks,
-        "r0_revisions": result.r0_revisions,
-        "outcome_unknown": result.outcome_unknown,
-        "rsi_reused": result.rsi_reused,
-        "events": result.events,
-        # 红线：具身候选同样不做模型自评升级。
+        "run_status": embodied.get("runStatus", "WITHHELD"),
+        "open_obligations": embodied.get("openObligations", []),
+        "cells": embodied.get("cells", 0),
+        "prechecks": embodied.get("prechecks", 0),
+        "r0_revisions": embodied.get("r0Revisions", 0),
+        "outcome_unknown": embodied.get("outcomeUnknown", False),
+        "events": embodied.get("events", []),
         "candidate_verified": False,
-        "strictAcceptance": "PERFORMED" if result.status == "SOLVED" else "NOT_PERFORMED",
+        "strictAcceptance": "PERFORMED" if embodied.get("runStatus") == "SOLVED" else "NOT_PERFORMED",
     }
     return {"response": response, "status": "success"}
 

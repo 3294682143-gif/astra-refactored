@@ -39,6 +39,11 @@ import {
 import { p3EffectReceipt } from "@astra/math-gateway";
 import { AGENT_MAX_METHOD_LOADS, p3MethodCatalog } from "@astra/runtime-core";
 import { runAgentLoop } from "./agent-loop.js";
+import {
+  runEmbodiedAgentLoop,
+  type EmbodiedPorts,
+  type EmbodiedRunResult,
+} from "./embodied-loop.js";
 
 const MIN_REMAINING_MS = 25;
 const HOST_INIT_ID = "host-1";
@@ -70,7 +75,8 @@ export interface AgentHostIo {
 
 interface Pending {
   readonly id: string;
-  readonly method: "model.generate" | "tool.execute" | "method.catalog" | "method.load" | "asset.scoped" | "math_asset.execute";
+  readonly method: "model.generate" | "tool.execute" | "method.catalog" | "method.load" | "asset.scoped" | "math_asset.execute"
+    | "embodied.observe" | "embodied.kinematic_precheck" | "embodied.cell_execute" | "embodied.verify_scene" | "embodied.distill_skill";
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: unknown) => void;
   readonly requestId?: string;
@@ -110,6 +116,9 @@ interface FrozenOptions {
   readonly maxR0: number;
   readonly policy: "BEST_EFFORT" | "STRICT";
   readonly deriveBudget: boolean;
+  /** v1.5 embodied: domain routing + optional embodied budget clamps. */
+  readonly domain?: "math" | "embodied";
+  readonly embodiedBudget?: { maxCells?: number; maxPrechecks?: number; maxEnvSteps?: number };
 }
 
 /** G7/PR7 Slice 7d: one authenticated resume SessionLog row (fixed shape). */
@@ -195,7 +204,10 @@ export class AgentHostFlow {
   private resumeContractVersion: number | null = null;
 
   constructor(manifest: AgentHostManifest | AgentHostV14Manifest, io: AgentHostIo) {
-    if (manifest.protocolVersion !== AGENT_HOST_VERSION && manifest.protocolVersion !== AGENT_HOST_V14_VERSION) {
+    const manifestVersion = String(manifest.protocolVersion);
+    if (manifestVersion !== AGENT_HOST_VERSION
+      && manifestVersion !== AGENT_HOST_V14_VERSION
+      && manifestVersion !== "1.5-embodied-agentarts") {
       fail(ERROR_CODES.FIELD_VALUE);
     }
     this.manifest = manifest;
@@ -288,6 +300,10 @@ export class AgentHostFlow {
       this.settleMathAsset(pending, result);
       return;
     }
+    if (pending.method.startsWith("embodied.")) {
+      this.settleEmbodied(pending, result);
+      return;
+    }
     this.settleEffect(pending, result);
   }
 
@@ -360,6 +376,7 @@ export class AgentHostFlow {
       maxR0,
       policy,
       deriveBudget,
+      domain: params["domain"] === "embodied" ? "embodied" : "math",
     });
     this.sessionId = sessionId;
     this.io.tighten(remainingMs);
@@ -376,6 +393,78 @@ export class AgentHostFlow {
         },
       },
       "runtime.initialize",
+    );
+  }
+
+  private async runEmbodiedSolve(id: string, problem: string): Promise<void> {
+    const sessionId = this.sessionId;
+    const options = this.options;
+    if (sessionId === null || options === null) {
+      this.io.fail(new Error(ERROR_CODES.FIELD_VALUE));
+      return;
+    }
+    // v1.5 embodied: planner/reviewer text goes through model.generate; every
+    // physical action goes through the embodied.* RPCs owned by the Python Host.
+    const ports: EmbodiedPorts = {
+      generate: async ({ role, prompt, context }) => {
+        const messages = [
+          { role: "system" as const, content: prompt },
+          { role: "user" as const, content: JSON.stringify(context) },
+        ];
+        const contextText = JSON.stringify(messages);
+        const request: AgentModelRequest = {
+          sessionId: this.sessionId ?? "",
+          problemHash: p4Hash(problem),
+          requestId: `model-${this.embodiedCalls + 1}`,
+          phase: role === "executor" ? "WORK" : "R0",
+          taskId: "embodied-task",
+          scopeId: "embodied-scope",
+          messages,
+          contextHash: p4Hash(contextText),
+          contextBytes: contextText.length,
+          remainingMs: this.io.remainingMs(),
+          maxTokens: 8192,
+        };
+        const receipt = await this.callModel(request);
+        return { text: receipt.text };
+      },
+      observe: (input) => this.callEmbodied("embodied.observe", input as Record<string, unknown>),
+      precheck: (input) => this.callEmbodied("embodied.kinematic_precheck", input as Record<string, unknown>),
+      executeCell: (input) => this.callEmbodied("embodied.cell_execute", input as Record<string, unknown>),
+      verifyScene: (input) => this.callEmbodied("embodied.verify_scene", input as Record<string, unknown>),
+      distillSkill: (input) => this.callEmbodied("embodied.distill_skill", input as Record<string, unknown>),
+    };
+    let result: EmbodiedRunResult;
+    try {
+      result = await runEmbodiedAgentLoop(problem, sessionId, {
+        budget: options.embodiedBudget ?? {},
+        distillOnSuccess: true,
+      }, ports);
+    } catch (error) {
+      this.io.fail(error);
+      return;
+    }
+    this.phase = "DONE";
+    this.io.send(
+      {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion: this.manifest.protocolVersion,
+          sessionId,
+          engine: "ts",
+          mode: "TS_PREVIEW",
+          runStatus: result.status,
+          strictAcceptance: result.strictAcceptance,
+          openObligations: result.openObligations,
+          cells: result.cells,
+          prechecks: result.prechecks,
+          r0Revisions: result.r0Revisions,
+          outcomeUnknown: result.outcomeUnknown,
+          events: result.sessionLog.events(),
+        },
+      },
+      "session.solve",
     );
   }
 
@@ -414,6 +503,9 @@ export class AgentHostFlow {
     if (sessionId === null || options === null) {
       this.io.fail(new Error(ERROR_CODES.FIELD_VALUE));
       return;
+    }
+    if (options.domain === "embodied") {
+      return this.runEmbodiedSolve(id, problem);
     }
     const budget = this.io.remainingMs();
     const origin = performance.now();
@@ -613,6 +705,46 @@ export class AgentHostFlow {
         reject(error);
       }
     });
+  }
+
+  private embodiedCalls = 0;
+
+  private callEmbodied(method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (this.pending !== null) {
+      return Promise.reject(new Error(ERROR_CODES.FIELD_VALUE));
+    }
+    if (this.io.remainingMs() <= MIN_REMAINING_MS) {
+      return Promise.reject(new Error(ERROR_CODES.FIELD_VALUE));
+    }
+    const id = `node-embodied-${this.embodiedCalls + 1}`;
+    this.embodiedCalls += 1;
+    return new Promise((resolve, reject) => {
+      this.pending = { id, method: method as Pending["method"], resolve: resolve as (value: unknown) => void, reject };
+      try {
+        this.io.send(
+          {
+            jsonrpc: "2.0", id, method,
+            params: {
+              protocolVersion: this.manifest.protocolVersion,
+              sessionId: this.sessionId,
+              ...params,
+            },
+          },
+          method as AgentHostMethod | AgentHostV14Method,
+        );
+      } catch (error) {
+        this.pending = null;
+        reject(error);
+      }
+    });
+  }
+
+  private settleEmbodied(pending: Pending, result: Record<string, unknown>): void {
+    agentHostPayload(this.manifest, pending.method, "result", result, this.sessionId ?? undefined);
+    this.pending = null;
+    const remainingMs = safeInt(result["remainingMs"], 0, MAX_REMAINING_MS);
+    this.io.tighten(remainingMs);
+    pending.resolve(result);
   }
 
   private settleMathAsset(pending: Pending, result: Record<string, unknown>): void {

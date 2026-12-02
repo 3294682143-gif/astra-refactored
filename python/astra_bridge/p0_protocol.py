@@ -616,7 +616,10 @@ def parse_frame(data, manifest):
     text = decode_frame(data)
     _check_json_whitespace(text)
     _scan_depth(text)
-    allow_floats = isinstance(manifest, dict) and manifest.get("protocolVersion") == "1.4-unified-math-assets"
+    allow_floats = isinstance(manifest, dict) and manifest.get("protocolVersion") in (
+        "1.4-unified-math-assets",
+        "1.5-embodied-agentarts",
+    )
     float_parser = _parse_finite_float if allow_floats else _parse_float
     try:
         raw = json.loads(
