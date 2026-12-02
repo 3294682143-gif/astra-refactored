@@ -74,7 +74,7 @@ class CpuTabletopDualArmBackend:
 
     # -- task initializers ----------------------------------------------------
 
-    def _scatter(self, count: int, *, x_range=(-0.22, 0.22), y_range=(-0.12, 0.22)):
+    def _scatter(self, count: int, *, x_range=(-0.22, 0.22), y_range=(-0.12, 0.22), arm: str = "left"):
         spots = []
         attempts = 0
         while len(spots) < count and attempts < 400:
@@ -82,7 +82,7 @@ class CpuTabletopDualArmBackend:
             xy = (float(self.rng.uniform(*x_range)), float(self.rng.uniform(*y_range)))
             if not all(math.dist(xy, other) > 0.09 for other in spots):
                 continue
-            if not self._grasp_reachable(xy):
+            if not self._grasp_reachable(xy, arm=arm):
                 continue
             spots.append(xy)
         if len(spots) < count:  # deterministic fallback on a verified-safe grid
@@ -96,15 +96,16 @@ class CpuTabletopDualArmBackend:
         return spots
 
     @staticmethod
-    def _grasp_reachable(xy) -> bool:
-        """Candidate layouts must be graspable: IK-verified at the grasp pose
-        and the 10 cm transit above it (pitch 45, the two strong seeds)."""
+    def _grasp_reachable(xy, arm: str = "left") -> bool:
+        """Candidate layouts must be graspable by the arm that will actually pick
+        them: IK-verified at the grasp pose and the 10 cm transit above it
+        (pitch 45, the two strong seeds), evaluated against that arm's base."""
         for z in (kin.TABLE_Z + BLOCK_H, kin.TABLE_Z + BLOCK_H + 0.10):
             target = np.eye(4)
             target[:3, :3] = kin.orientation(45.0, 0.0, 0.0)
             target[:3, 3] = (xy[0], xy[1], z)
             for seed in (HOME_Q, (0.0, 0.6, 0.8, 0.0, 0.6, 0.0)):
-                result = kin.solve("left", target, seed)
+                result = kin.solve(arm, target, seed)
                 if result.ok and not result.collides:
                     break
             else:
@@ -147,6 +148,40 @@ class CpuTabletopDualArmBackend:
                                 is_target=(digit == answer))
             self.targets[f"digit {answer}"] = _Target(
                 (0.05, 0.0, kin.TABLE_Z + BLOCK_H / 2))
+        elif self.task_family == "insert_peg_slot":
+            # 精密插装：销钉入孔（目标孔位即插装坐标，孔位标记不占物理对象）。
+            self._add_block("peg", "gray", self._scatter(1)[0], kind="peg")
+            self.targets["peg"] = _Target((0.0, 0.05, kin.TABLE_Z + BLOCK_H / 2))
+        elif self.task_family == "organize_table":
+            # 长程分拣归位：工具入盒（左）、耗材入盘（右），同区不同点防重叠。
+            spots = self._scatter(4)
+            for index, xy in enumerate(spots[:2]):
+                object_id = f"tool {index + 1}"
+                self._add_block(object_id, "blue", xy, kind="tool")
+                self.targets[object_id] = _Target(
+                    (-0.14 + 0.05 * index, 0.05, kin.TABLE_Z + BLOCK_H / 2))
+            for index, xy in enumerate(spots[2:]):
+                object_id = f"supply {index + 1}"
+                self._add_block(object_id, "green", xy, kind="supply")
+                self.targets[object_id] = _Target(
+                    (0.10 + 0.05 * index, 0.05, kin.TABLE_Z + BLOCK_H / 2))
+        elif self.task_family == "count_and_sort":
+            # 计数分拣：奇数入左盘、偶数入右盘（0 为偶数）。
+            # 双臂工作区约束：抓取位置与目标必须同侧——奇数块散点也在左区
+            # （左臂同侧抓放），偶数块散点在右区（右臂同侧抓放），避免跨区
+            # 搬运的几何不可达；可达性校验按实际抓取手臂进行。
+            odd_spots = self._scatter(3, x_range=(-0.20, -0.04), arm="left")
+            even_spots = self._scatter(3, x_range=(0.04, 0.20), arm="right")
+            for index, xy in enumerate(odd_spots):
+                digit = (1, 3, 5)[index]
+                self._add_block(f"digit {digit}", "blue", xy, digit=digit)
+                self.targets[f"digit {digit}"] = _Target(
+                    (-0.12, 0.02 + 0.03 * index, kin.TABLE_Z + BLOCK_H / 2))
+            for index, xy in enumerate(even_spots):
+                digit = (0, 2, 4)[index]
+                self._add_block(f"digit {digit}", "blue", xy, digit=digit)
+                self.targets[f"digit {digit}"] = _Target(
+                    (0.12, 0.02 + 0.03 * index, kin.TABLE_Z + BLOCK_H / 2))
         else:
             raise ValueError(f"unknown task_family {self.task_family!r}")
 

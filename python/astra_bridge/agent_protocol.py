@@ -46,6 +46,7 @@ __all__ = [
 
 AGENT_HOST_VERSION = "1.4-unified-math-assets"
 AGENT_HOST_V14_VERSION = "1.4-unified-math-assets"
+AGENT_HOST_V15_EMBODIED_VERSION = "1.5-embodied-agentarts"
 AGENT_HOST_V13_VERSION = "1.3-agent-loop-preview"
 AGENT_HOST_LEGACY_VERSION = "1.2-agent-loop-preview"
 AGENT_HOST_MANIFEST_FORMAT = "astra-agent-host-manifest-v1"
@@ -63,6 +64,15 @@ AGENT_HOST_METHODS = (
 )
 
 AGENT_HOST_V14_METHODS = AGENT_HOST_METHODS + ("math_asset.execute",)
+
+#: v1.5 embodied-agentarts: frozen v1.4 nine methods + five embodied RPCs.
+AGENT_HOST_V15_EMBODIED_METHODS = AGENT_HOST_V14_METHODS + (
+    "embodied.observe",
+    "embodied.kinematic_precheck",
+    "embodied.cell_execute",
+    "embodied.verify_scene",
+    "embodied.distill_skill",
+)
 
 AGENT_HOST_LEGACY_METHODS = (
     "runtime.initialize",
@@ -82,6 +92,11 @@ AGENT_HOST_METHOD_DIRECTION = {
     "method.load": "node-to-host",
     "asset.scoped": "node-to-host",
     "math_asset.execute": "node-to-host",
+    "embodied.observe": "node-to-host",
+    "embodied.kinematic_precheck": "node-to-host",
+    "embodied.cell_execute": "node-to-host",
+    "embodied.verify_scene": "node-to-host",
+    "embodied.distill_skill": "node-to-host",
 }
 
 
@@ -103,6 +118,18 @@ def _v14_path():
     if packaged.is_file():
         return packaged
     return _source_path("agent-host-v14.schema.json")
+
+
+def _v15_path():
+    packaged = _packaged_path("agent-host-v15-embodied.schema.json")
+    if packaged.is_file():
+        return packaged
+    return _source_path("agent-host-v15-embodied.schema.json")
+
+
+def load_v15_manifest(path=None):
+    """Load and cross-check the 1.5 embodied-agentarts manifest."""
+    return validate_manifest(_read_manifest(path if path is not None else _v15_path()))
 
 
 def _default_path():
@@ -213,10 +240,12 @@ def _validate(raw, version, methods, frames_limit=None):
 
 
 def validate_manifest(raw):
-    """Validate active manifest (1.4 unified math assets or 1.3 loop preview)."""
+    """Validate active manifest (1.5 embodied, 1.4 unified math assets or 1.3 preview)."""
     version = raw.get("protocolVersion") if isinstance(raw, dict) else None
     if version == AGENT_HOST_V13_VERSION:
         return _validate(raw, AGENT_HOST_V13_VERSION, AGENT_HOST_METHODS)
+    if version == AGENT_HOST_V15_EMBODIED_VERSION:
+        return _validate(raw, AGENT_HOST_V15_EMBODIED_VERSION, AGENT_HOST_V15_EMBODIED_METHODS)
     return _validate(raw, AGENT_HOST_VERSION, AGENT_HOST_V14_METHODS)
 
 
@@ -234,7 +263,7 @@ def validate_legacy_manifest(raw):
 
 
 def classify_method(method):
-    if method in AGENT_HOST_V14_METHODS:
+    if method in AGENT_HOST_V15_EMBODIED_METHODS:
         return method
     _fail("UNKNOWN_METHOD")
 

@@ -1,0 +1,31 @@
+{
+  "skill_name": "align_blocks_rsi",
+  "task_family": "align_blocks",
+  "admitted": true,
+  "skill_sha256": "7cfe1946d845ab1175d6127131063ac9fe2860948d2ec2f520d5fe4453c562b5",
+  "audit_flags": [],
+  "seed_regression": {
+    "pass": 2,
+    "total": 3,
+    "details": [
+      {
+        "seed": 101,
+        "solved": false,
+        "collided": false,
+        "exception": null
+      },
+      {
+        "seed": 202,
+        "solved": true,
+        "collided": false,
+        "exception": null
+      },
+      {
+        "seed": 303,
+        "solved": true,
+        "collided": false,
+        "exception": null
+      }
+    ]
+  }
+}

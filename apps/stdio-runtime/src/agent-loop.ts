@@ -1027,8 +1027,7 @@ export async function runAgentLoop(
   options: AgentLoopOptions,
   ports: AgentPorts,
 ): Promise<AgentLoopResult> {
-  const problemText = boundedProblem(problem);
-  const session = boundedSession(sessionId);
+  const problemText = boundedProblem(problem);const session = boundedSession(sessionId);
   const opts0 = captureAgentOptions(options);
   const captured = captureAgentPorts(ports);
   const problemHash = p4Hash(problemText);

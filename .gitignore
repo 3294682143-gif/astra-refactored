@@ -36,7 +36,7 @@ scripts/dispatch_d*.py
 # on demand (git archive), never committed â€” it duplicates every tracked path.
 tests/web_review/baseline/
 tests/web_review/baseline_*.zip
-datasets/
+datasets/*
 !datasets/embodied_benchmark_v1.jsonl
 
 # Ô¤¹¹½¨Ç°¶Ë²úÎïËæ²Ö£¨¿ËÂ¡¼´ÓÃ£¬Ãâ Node ¹¹½¨£©

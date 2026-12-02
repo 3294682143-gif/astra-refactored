@@ -1,0 +1,196 @@
+{
+  "schema": "zygos-embodied-replay-v1",
+  "task": {
+    "task_id": "stack_s0",
+    "task_family": "stack_blocks",
+    "seed": 0,
+    "instruction": "stack the red, yellow and blue blocks into a tower and home both arms"
+  },
+  "result": {
+    "status": "SOLVED",
+    "open_obligations": [],
+    "cells": 5,
+    "prechecks": 0,
+    "r0_revisions": 0,
+    "outcome_unknown": false,
+    "rsi_reused": null,
+    "distill_admitted": true
+  },
+  "events": [
+    {
+      "seq": 1,
+      "kind": "CONTRACT",
+      "data": {
+        "task": "stack the red, yellow and blue blocks into a tower and home both arms",
+        "obligations": [
+          "TARGET_GROUNDED",
+          "KINEMATIC_SAFE",
+          "GRASP_CONFIRMED",
+          "PLACEMENT_ACCURATE",
+          "NO_COLLATERAL_DAMAGE",
+          "ARMS_HOMED",
+          "SCENE_VERIFIED"
+        ],
+        "version": 1
+      },
+      "__chain": "a959340603b3a6737a2d310ea982f0e4c7ec9fb60843b327109221c157412fda"
+    },
+    {
+      "seq": 2,
+      "kind": "M1_PLAN",
+      "data": {
+        "chars": 13
+      },
+      "__chain": "56ba126363c2eafb71e6049898a39abb02c8c46acdc7f4b61205477b6c09d518"
+    },
+    {
+      "seq": 3,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 0
+      },
+      "__chain": "95ea32cfc17bbdeb70453a5502660e2cf522d9f3add97335b8ba8717eb3295e8"
+    },
+    {
+      "seq": 4,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 0
+      },
+      "__chain": "d2f03bc3ec7e86fdeeb166c944839a8cb4a14d54b1859332b69a0725e15e679e"
+    },
+    {
+      "seq": 5,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "PASS",
+        "revision": 0
+      },
+      "__chain": "435897eaada31a27cbd933ee8097f7eb559548269730dba465174c460d6a2e6d"
+    },
+    {
+      "seq": 6,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cell": 1,
+        "refused": null,
+        "outcome": null,
+        "env_steps": 0
+      },
+      "__chain": "305426e23007d16cf7ad11dbd583368f3bc23f2c2fe4a41bb5dfd7d461f9fa0c"
+    },
+    {
+      "seq": 7,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cell": 1,
+        "solved": false
+      },
+      "__chain": "408e993b46456f6cf10fd32d391f6511589771614b8a1eeb64ca04a8c1ef21a3"
+    },
+    {
+      "seq": 8,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cell": 2,
+        "refused": null,
+        "outcome": null,
+        "env_steps": 7
+      },
+      "__chain": "3c63b5cc596d841d8fe1aaf6b79f3810388aa9fa7df59e6adae6e09116dec374"
+    },
+    {
+      "seq": 9,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cell": 2,
+        "solved": false
+      },
+      "__chain": "207424d20efb8c545dd5cb61583afe69d2716a8d62619b343ab41f706ac41f84"
+    },
+    {
+      "seq": 10,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cell": 3,
+        "refused": null,
+        "outcome": null,
+        "env_steps": 7
+      },
+      "__chain": "f0e4765d9558261f094144c3f255ba45830c5c94a7418df6fdf8e0475f795d2c"
+    },
+    {
+      "seq": 11,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cell": 3,
+        "solved": false
+      },
+      "__chain": "b3ddd62bd4066e0be0775c26dd6cea4bb18c28ac95bb211c0beec9b6a3a4de9c"
+    },
+    {
+      "seq": 12,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cell": 4,
+        "refused": null,
+        "outcome": null,
+        "env_steps": 7
+      },
+      "__chain": "c540e7eb8c87a0803868b843ab20b7b735ef21d922b7fddc5c2c9afea80ceeff"
+    },
+    {
+      "seq": 13,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cell": 4,
+        "solved": false
+      },
+      "__chain": "066a35c0930a2c2f0e98d09c1b83df097db98f668892669b194e73da610bfa12"
+    },
+    {
+      "seq": 14,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cell": 5,
+        "refused": null,
+        "outcome": null,
+        "env_steps": 25
+      },
+      "__chain": "dea610d4c2e0e8bc7b63d98be8cb7e0c81109f7db2327da5e0b6dd8ff212bd6b"
+    },
+    {
+      "seq": 15,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cell": 5,
+        "solved": true
+      },
+      "__chain": "67f2c4f62b13b27f0ec9400f6fdfe0960c170e696af54b1f999f2958a9b5d5f9"
+    },
+    {
+      "seq": 16,
+      "kind": "RSI_DISTILL",
+      "data": {
+        "admitted": true
+      },
+      "__chain": "b3c8fc165ab42203d27ce93a357406cb882ed885ea877fc401c6b9338449f675"
+    },
+    {
+      "seq": 17,
+      "kind": "FINAL",
+      "data": {
+        "status": "SOLVED",
+        "open_obligations": []
+      },
+      "__chain": "be29fc2ce3d34fc06a8e0c33fdd275cef93f05e41b50294b070f812bfb944c36"
+    }
+  ],
+  "chain_head": "be29fc2ce3d34fc06a8e0c33fdd275cef93f05e41b50294b070f812bfb944c36",
+  "generated_by": "controlled-policy executor on Tier-1 CPU simulation (no live LLM)"
+}

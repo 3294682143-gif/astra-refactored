@@ -29,6 +29,9 @@ import {
 import { MacroFlowCanvas } from "./components/MacroFlowCanvas";
 import { MultiAgentSynergyStage } from "./components/MultiAgentSynergyStage";
 import { EvidenceDrawer } from "./components/EvidenceDrawer";
+import RobotViewportPanel from "./components/RobotViewportPanel";
+import PythonCellConsole from "./components/PythonCellConsole";
+import { projectEmbodiedView } from "../../domain/embodied/projectEmbodiedView";
 import { ResultDeliveryCard } from "./result/ResultDeliveryCard";
 import { AnswerPresentationPage } from "./result/AnswerPresentationPage";
 import { ReplayControlBar } from "./components/ReplayControlBar";
@@ -71,12 +74,17 @@ export function WorkspacePage() {
   }, [location.search]);
 
   // 本地归约与视图状态
-  const [, setRunState] = useState(() =>
+  const [runState, setRunState] = useState(() =>
     createInitialRunViewState(runId || ""),
   );
   const [problemText, setProblemText] = useState("");
   const [viewModel, setViewModel] = useState<ResearchViewModel>(() =>
     projectRunToResearchView(createInitialRunViewState(runId || ""), ""),
+  );
+  // 具身视图：由真实 SessionLog 具身事件驱动（v1.5，R-4 不做任何成功虚构）
+  const embodiedView = useMemo(
+    () => projectEmbodiedView(runState.events),
+    [runState.events],
   );
 
   const [completedView, setCompletedView] = useState<"answer" | "process">(() =>
@@ -752,6 +760,22 @@ export function WorkspacePage() {
                     onSelectNode={(nodeId) => setSelectedNodeId(nodeId)}
                     compact={viewModel.mode === "completed"}
                   />
+
+                  {embodiedView.hasEmbodied && (
+                    <>
+                      <RobotViewportPanel
+                        frames={embodiedView.frames}
+                        trajectory={embodiedView.trajectory}
+                        collisionViolations={embodiedView.collisionViolations}
+                        armsHomed={embodiedView.armsHomed}
+                        compact={viewModel.mode === "completed"}
+                      />
+                      <PythonCellConsole
+                        cells={embodiedView.cells}
+                        compact={viewModel.mode === "completed"}
+                      />
+                    </>
+                  )}
                 </div>
               </details>
             </>

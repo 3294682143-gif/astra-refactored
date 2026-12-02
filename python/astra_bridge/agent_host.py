@@ -47,7 +47,7 @@ from .p3_effect_contract import (
 from .p3_effects import perform_effect
 from .p3_host_context import parse_action, same_json
 from .p3_host_protocol import payload as p3_payload
-from .agent_protocol import AGENT_HOST_VERSION, payload, resolve_node_version
+from .agent_protocol import AGENT_HOST_V15_EMBODIED_VERSION, AGENT_HOST_VERSION, payload, resolve_node_version
 from .p2_methods import fixture_catalog
 from .p3_host_methods import checked_catalog
 from .scoped_asset_call import AssetCallError, scoped_asset_call
@@ -332,7 +332,7 @@ class AgentHost(_Host):
                  options, client, *, python_sandbox_profile=None,
                  generated_python_gate=None, observer=None,
                  node_version=None, model_endpoint=None):
-        if manifest.get("protocolVersion") != AGENT_HOST_VERSION:
+        if manifest.get("protocolVersion") not in (AGENT_HOST_VERSION, AGENT_HOST_V15_EMBODIED_VERSION):
             _fail()
         super().__init__(manifest, session_id, None, deadline)
         if not isinstance(problem, str) or not problem.strip():
@@ -397,6 +397,9 @@ class AgentHost(_Host):
         self.observer = observer if callable(observer) else None
         self.node_version = node_version or resolve_node_version()
         self.model_endpoint = model_endpoint or "openai-compatible"
+        # v1.5 embodied: lazily-created trusted bridge + R-3 latch.
+        self._embodied_bridge = None
+        self.embodied_outcome_unknown = False
         self._emit("SESSION_INIT", {
             "sessionId": self.session_id,
             "problemHash": self.problem_hash,
@@ -682,7 +685,7 @@ class AgentHost(_Host):
 
     def on_request(self, message):
         method = message["method"]
-        if method not in ("model.generate", "tool.execute", "method.catalog", "method.load", "asset.scoped", "math_asset.execute"):
+        if method not in ("model.generate", "tool.execute", "method.catalog", "method.load", "asset.scoped", "math_asset.execute", "embodied.observe", "embodied.kinematic_precheck", "embodied.cell_execute", "embodied.verify_scene", "embodied.distill_skill"):
             _fail()
         if self.expected is None or self.expected != (_HOST_SOLVE_ID, "session.solve"):
             _fail()
@@ -714,6 +717,9 @@ class AgentHost(_Host):
             return
         if method == "math_asset.execute":
             self.on_math_asset(message["id"], params)
+            return
+        if method.startswith("embodied."):
+            self.on_embodied(message["id"], params, method)
             return
         self.on_tool(message["id"], params)
 
@@ -990,6 +996,46 @@ class AgentHost(_Host):
                 },
             },
             "math_asset.execute",
+        )
+
+    def on_embodied(self, frame_id, params, method):
+        """v1.5 具身 RPC 分发：权威身份重绑 + 受信桥接 + R-3 锁死禁重放。
+
+        物理执行只经 EmbodiedHostBridge（R-1：Host 独占）；sessionId/problemHash
+        以 Host 为准重绑；超时/断连或 OUTCOME_UNKNOWN 回执即锁死，禁止重放。
+        """
+        if params.get("sessionId") != self.session_id:
+            _fail()
+        if self.remaining_ms() <= _MIN_REMAINING_MS:
+            _fail("DEADLINE_EXCEEDED")
+        if self.embodied_outcome_unknown:
+            _fail("ILLEGAL_TRANSITION")
+        bound = dict(params)
+        bound["sessionId"] = self.session_id
+        bound["problemHash"] = self.problem_hash
+        if self._embodied_bridge is None:
+            from .embodied_host_bridge import EmbodiedHostBridge
+            self._embodied_bridge = EmbodiedHostBridge()
+        result = self._embodied_bridge.handle(method, bound)
+        if isinstance(result, dict) and result.get("outcome") == "OUTCOME_UNKNOWN":
+            self.embodied_outcome_unknown = True
+        self._emit("effect_returned", {
+            "effectId": frame_id, "action": method,
+            "status": "UNKNOWN" if self.embodied_outcome_unknown else "COMPLETE",
+        })
+        self.send(
+            self.proc,
+            {
+                "jsonrpc": "2.0",
+                "id": frame_id,
+                "result": {
+                    **self._common(),
+                    "remainingMs": self.remaining_ms(),
+                    "result": result,
+                    "receipts": [],
+                },
+            },
+            method,
         )
 
     def on_model(self, frame_id, params):

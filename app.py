@@ -259,10 +259,60 @@ def _enforce_honesty(payload_out: dict[str, Any]) -> dict[str, Any]:
     return payload_out
 
 
+def _is_embodied_payload(payload: Mapping[str, Any]) -> bool:
+    """具身域路由判定：显式 domain=embodied 或携带 task_family 字段。"""
+    return payload.get("domain") == "embodied" or "task_family" in payload
+
+
+def _solve_embodied(payload: Mapping[str, Any], problem: str, *, planner=None) -> dict[str, Any]:
+    """具身任务经正式入口进入具身执行器（Python Host 桥接 + v1.5 协议语义）。
+
+    治理责任继承：M1 义务 DAG / R0 三审 / 预算夹取 / 义务核验 / 诚实 WITHHELD，
+    candidate_verified=False 永不升级，strictAcceptance 由环境裁判结果决定。
+    """
+    from python.astra_agentarts.embodied_executor import EmbodiedExecutor
+    from python.astra_agentarts.maas_client import MaasPlanner, PlannerNotConfigured
+
+    if planner is None:
+        try:
+            planner = MaasPlanner.from_env()
+        except Exception as exc:
+            return {"response": f"MaaS 未配置: {exc}", "status": "error"}
+    executor = EmbodiedExecutor(
+        planner=planner,
+        max_cells=int(payload.get("max_cells", 24)),
+        distill_on_success=True,
+        rsi_reuse=bool(payload.get("rsi_reuse", True)),
+    )
+    result = executor.solve(
+        problem,
+        task_family=str(payload.get("task_family", "stack_blocks")),
+        seed=int(payload.get("seed", 0)),
+    )
+    response = {
+        "run_status": result.status,
+        "open_obligations": result.open_obligations,
+        "cells": result.cells,
+        "prechecks": result.prechecks,
+        "r0_revisions": result.r0_revisions,
+        "outcome_unknown": result.outcome_unknown,
+        "rsi_reused": result.rsi_reused,
+        "events": result.events,
+        # 红线：具身候选同样不做模型自评升级。
+        "candidate_verified": False,
+        "strictAcceptance": "PERFORMED" if result.status == "SOLVED" else "NOT_PERFORMED",
+    }
+    return {"response": response, "status": "success"}
+
+
 def solve_problem(payload: Mapping[str, Any]) -> dict[str, Any]:
     problem = _problem_from_payload(payload)
     if not problem:
         return {"response": "请求体中缺少 message/problem 字段", "status": "error"}
+
+    # 唯一正式入口的域路由：具身请求进入具身执行器，数学问题走原 TS 链路。
+    if _is_embodied_payload(payload):
+        return _solve_embodied(payload, problem)
 
     engine = _engine_from_payload(payload)
     agent_kwargs = _agent_kwargs(payload, engine)

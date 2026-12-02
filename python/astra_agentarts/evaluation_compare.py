@@ -30,7 +30,7 @@ CONFIGS = (
 class ScriptedPlanner:
     """Deterministic policy playback with call/role accounting."""
 
-    def __init__(self, script, r0="PASS"):
+    def __init__(self, script, r0="VERDICT: PASS"):
         self.script = list(script)
         self.r0 = r0
         self.roles: list[str] = []

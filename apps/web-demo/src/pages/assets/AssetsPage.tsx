@@ -17,6 +17,7 @@ import {
   type MathAssetsResponse,
 } from "@/api/client.ts";
 import { PanelEmptyState } from "@/components/PanelEmptyState.tsx";
+import { EmbodiedSkillsPanel } from "@/pages/assets/EmbodiedSkillsPanel.tsx";
 
 export function AssetsPage() {
   const [catalog, setCatalog] = useState<MathAssetsResponse | null>(null);
@@ -229,6 +230,9 @@ export function AssetsPage() {
           );
         })}
       </div>
+
+      {/* RSI 技能与 RAG 语料资产中心（真实读取，不编造资产） */}
+      <EmbodiedSkillsPanel />
 
       {/* Main Split-Pane Content */}
       {loadingList ? (

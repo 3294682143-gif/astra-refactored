@@ -782,6 +782,52 @@ def get_run_frame(request: Request) -> Response:
     return FileResponse(path=str(target), media_type="image/png")
 
 
+def _read_json_artifact(path: Path):
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail=f"artifact missing: {path.name}")
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail="artifact unreadable") from exc
+
+
+def embodied_ablation_summary(request: Request) -> JSONResponse:
+    """具身配对消融产物（受控策略，Tier 1 CPU 仿真，pairing.valid 校验）。"""
+    payload = _read_json_artifact(
+        REPO_ROOT / "python" / "astra_web" / "ablation_data" / "embodied_summary.json"
+    )
+    return JSONResponseUTF8(payload)
+
+
+def embodied_skills(request: Request) -> JSONResponse:
+    """已认证 RSI 技能卡片（含种子回归结果与 SHA-256 清单）。"""
+    skills_dir = REPO_ROOT / "python" / "astra_embodied" / "rsi_skills"
+    cards = []
+    if skills_dir.is_dir():
+        for card in sorted(skills_dir.glob("*.json")):
+            meta = _read_json_artifact(card)
+            cards.append({
+                "skill_name": meta.get("skill_name"),
+                "task_family": meta.get("task_family"),
+                "admitted": meta.get("admitted"),
+                "skill_sha256": meta.get("skill_sha256"),
+                "seed_regression": meta.get("seed_regression"),
+            })
+    return JSONResponseUTF8({"skills": cards, "count": len(cards)})
+
+
+def embodied_rag_corpus(request: Request) -> JSONResponse:
+    """RAG 语料清单与切片统计（四段式切片 + 6 维特征标签）。"""
+    root = REPO_ROOT / "var" / "rag_corpus"
+    manifest_path = root / "manifest.json"
+    manifest = _read_json_artifact(manifest_path) if manifest_path.is_file() else None
+    slices_path = root / "slices.jsonl"
+    slice_count = 0
+    if slices_path.is_file():
+        slice_count = sum(1 for line in slices_path.read_text(encoding="utf-8").splitlines() if line.strip())
+    return JSONResponseUTF8({"manifest": manifest, "slice_count": slice_count, "available": manifest is not None})
+
+
 def favicon(request: Request) -> Response:
     """返回网站图标，优先寻找静态目录的 favicon.ico，缺省返回极简 SVG 图标。"""
     web_dist: Path | None = request.app.state.web_dist
@@ -877,6 +923,9 @@ def create_app(
         Route("/api/runs/{run_id}/workspace", get_workspace, methods=["GET"]),
         Route("/api/runs/{run_id}/evidence/{evidence_id:path}", get_evidence, methods=["GET"]),
         Route("/api/runs/{run_id}/frames/{frame_id}", get_run_frame, methods=["GET"]),
+        Route("/api/ablation/embodied", embodied_ablation_summary, methods=["GET"]),
+        Route("/api/embodied/skills", embodied_skills, methods=["GET"]),
+        Route("/api/embodied/rag-corpus", embodied_rag_corpus, methods=["GET"]),
         Route("/api/runs/{run_id}/recovery", get_recovery, methods=["GET"]),
         Route("/api/runs/{run_id}/resume", resume_run, methods=["POST"]),
         Route("/api/runs/{run_id}/events", sse_events, methods=["GET"]),

@@ -1,0 +1,22 @@
+{
+  "archives": [
+    {
+      "task_id": "stack_s0",
+      "status": "SOLVED",
+      "events": 17,
+      "chain_head": "be29fc2ce3d34fc0"
+    },
+    {
+      "task_id": "align_s3",
+      "status": "SOLVED",
+      "events": 17,
+      "chain_head": "809b398daaa31450"
+    },
+    {
+      "task_id": "solve_eq_s0",
+      "status": "SOLVED",
+      "events": 13,
+      "chain_head": "56ba9a3863b146fd"
+    }
+  ]
+}

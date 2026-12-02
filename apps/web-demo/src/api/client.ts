@@ -648,6 +648,52 @@ export function fetchMathAsset(assetId: string): Promise<ApiResult<MathAssetDeta
   return requestJson<MathAssetDetail>(`/api/math-assets/${encodeURIComponent(assetId)}`);
 }
 
+// ---------------------------------------------------------------------------
+// 具身（v1.5-embodied-agentarts）：配对消融 / RSI 技能 / RAG 语料
+// ---------------------------------------------------------------------------
+
+export interface EmbodiedAblationConfig {
+  readonly runs: number;
+  readonly success_rate: number;
+  readonly mean_planner_calls: number;
+  readonly mean_images_returned: number;
+  readonly r0_safety_interceptions: number;
+  readonly missed_homing_runs: number;
+  readonly rsi_reuse_runs: number;
+}
+
+export interface EmbodiedAblationSummary {
+  readonly pairing?: { readonly valid?: boolean };
+  readonly method?: string;
+  readonly configs?: Record<string, EmbodiedAblationConfig>;
+}
+
+export function fetchEmbodiedAblation(): Promise<ApiResult<EmbodiedAblationSummary>> {
+  return requestJson<EmbodiedAblationSummary>("/api/ablation/embodied");
+}
+
+export interface EmbodiedSkillCard {
+  readonly skill_name?: string;
+  readonly task_family?: string;
+  readonly admitted?: boolean;
+  readonly skill_sha256?: string;
+  readonly seed_regression?: { readonly pass?: number; readonly total?: number };
+}
+
+export function fetchEmbodiedSkills(): Promise<ApiResult<{ skills: EmbodiedSkillCard[]; count: number }>> {
+  return requestJson<{ skills: EmbodiedSkillCard[]; count: number }>("/api/embodied/skills");
+}
+
+export interface EmbodiedRagCorpusInfo {
+  readonly manifest?: { readonly slices?: number; readonly corpus_sha256?: string } | null;
+  readonly slice_count: number;
+  readonly available: boolean;
+}
+
+export function fetchEmbodiedRagCorpus(): Promise<ApiResult<EmbodiedRagCorpusInfo>> {
+  return requestJson<EmbodiedRagCorpusInfo>("/api/embodied/rag-corpus");
+}
+
 export function fetchRuntimeInfo(): Promise<ApiResult<RuntimeInfoResponse>> {
   return requestJson<RuntimeInfoResponse>("/api/runtime-info");
 }

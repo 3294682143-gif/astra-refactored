@@ -36,7 +36,7 @@ def pick_place(text, target):
 
 
 class ScriptedPlanner:
-    def __init__(self, executor_script, r0="PASS"):
+    def __init__(self, executor_script, r0="VERDICT: PASS"):
         self.script = list(executor_script)
         self.r0 = r0
         self.roles = []
@@ -77,7 +77,7 @@ def test_full_episode_solved_with_rsi_distill():
 
 def test_r0_revision_then_pass():
     planner = ScriptedPlanner(success_script(), r0=lambda role, rev: (
-        "ISSUES: pitch 90 collides" if role == "KINEMATIC_SAFETY" and rev == 0 else "PASS"))
+        "VERDICT: ISSUES\npitch 90 collides" if role == "KINEMATIC_SAFETY" and rev == 0 else "VERDICT: PASS"))
     executor = EmbodiedExecutor(planner=planner)
     result = executor.solve("stack the blocks", session_id="p3-r0", seed=0)
     assert result.r0_revisions == 1
@@ -86,7 +86,7 @@ def test_r0_revision_then_pass():
 
 
 def test_r0_unresolved_means_zero_execution():
-    planner = ScriptedPlanner(success_script(), r0="ISSUES: unsafe plan")
+    planner = ScriptedPlanner(success_script(), r0="VERDICT: ISSUES\nunsafe plan")
     executor = EmbodiedExecutor(planner=planner)
     result = executor.solve("stack the blocks", session_id="p3-block", seed=0)
     assert result.status == "WITHHELD"

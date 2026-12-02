@@ -1,0 +1,156 @@
+{
+  "schema": "zygos-embodied-replay-v1",
+  "task": {
+    "task_id": "solve_eq_s0",
+    "task_family": "solve_equation",
+    "seed": 0,
+    "instruction": "solve_equation (seed 0)"
+  },
+  "result": {
+    "status": "SOLVED",
+    "open_obligations": [],
+    "cells": 3,
+    "prechecks": 0,
+    "r0_revisions": 0,
+    "outcome_unknown": false,
+    "rsi_reused": null,
+    "distill_admitted": null
+  },
+  "events": [
+    {
+      "seq": 1,
+      "kind": "CONTRACT",
+      "data": {
+        "task": "solve_equation (seed 0)",
+        "obligations": [
+          "TARGET_GROUNDED",
+          "KINEMATIC_SAFE",
+          "GRASP_CONFIRMED",
+          "PLACEMENT_ACCURATE",
+          "NO_COLLATERAL_DAMAGE",
+          "ARMS_HOMED",
+          "SCENE_VERIFIED"
+        ],
+        "version": 1
+      },
+      "__chain": "1422d8b654e6ef860d4ca2b2827fdb9a1c52930a36a908ed36b0f657d37dd046"
+    },
+    {
+      "seq": 2,
+      "kind": "M1_PLAN",
+      "data": {
+        "chars": 13
+      },
+      "__chain": "27c978873c08f87cce307af0dfefecb4cfb233a90ce959daba5048b5e1d9572a"
+    },
+    {
+      "seq": 3,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 0
+      },
+      "__chain": "18c426e78b6a89121b0596262a4ad8edc4504349e5d55096ac604592933b04f4"
+    },
+    {
+      "seq": 4,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 0
+      },
+      "__chain": "a685abe666b04f9657afb3d6fe7c4aa9cdb0feb17e5f9a576b6382695adcb3d4"
+    },
+    {
+      "seq": 5,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "PASS",
+        "revision": 0
+      },
+      "__chain": "35d1319f48b6ffa715f17e900a1682f8fe2f3c2d336c263f63b045637f49cd31"
+    },
+    {
+      "seq": 6,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cell": 1,
+        "refused": null,
+        "outcome": null,
+        "env_steps": 0
+      },
+      "__chain": "7f463981fb23118bc8f9b886cf99683902acb5d4dc30018af1968196f627fa2d"
+    },
+    {
+      "seq": 7,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cell": 1,
+        "solved": false
+      },
+      "__chain": "bb93e68a72d05136b4a055e8661dccd3cba218976e6780f3bb9f2c9f02816f85"
+    },
+    {
+      "seq": 8,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cell": 2,
+        "refused": null,
+        "outcome": null,
+        "env_steps": 7
+      },
+      "__chain": "5764305493a4daa4e40896dbe696ef260cac403106138ec5fc23e06fe4aa45d8"
+    },
+    {
+      "seq": 9,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cell": 2,
+        "solved": false
+      },
+      "__chain": "63591a2147930ce9d514de5ea4661ffcfac03dd992db514690a12bdc834b3f5e"
+    },
+    {
+      "seq": 10,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cell": 3,
+        "refused": null,
+        "outcome": null,
+        "env_steps": 25
+      },
+      "__chain": "98a8fcf8a787902f8160dd8bdb6fba4b1b76c4df8c75f8e9930a6ae679ec7e6e"
+    },
+    {
+      "seq": 11,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cell": 3,
+        "solved": true
+      },
+      "__chain": "e438c844d61c3653d80fcb8f964ad28a3287c19a3023d8a2b2589971e4c225b5"
+    },
+    {
+      "seq": 12,
+      "kind": "RSI_DISTILL",
+      "data": {
+        "admitted": null
+      },
+      "__chain": "f9fb7fe5d11c79b3b66bd9be206922222bcc40fdf7a3d2ced87c7410da9c2683"
+    },
+    {
+      "seq": 13,
+      "kind": "FINAL",
+      "data": {
+        "status": "SOLVED",
+        "open_obligations": []
+      },
+      "__chain": "56ba9a3863b146fd7462793f0ddd912ea30af38e7a77a22ca1538d589a00f977"
+    }
+  ],
+  "chain_head": "56ba9a3863b146fd7462793f0ddd912ea30af38e7a77a22ca1538d589a00f977",
+  "generated_by": "controlled-policy executor on Tier-1 CPU simulation (no live LLM)"
+}

@@ -25,6 +25,7 @@ import {
 import { normalizeStatusKind } from "@/components/StatusBadge.tsx";
 import { MeasuredRunsSection, type RunTableSource } from "@/pages/batch/MeasuredRunsSection.tsx";
 import { ProblemSetImportCard } from "@/pages/batch/ProblemSetImportCard.tsx";
+import { EmbodiedAblationCard } from "@/pages/batch/EmbodiedAblationCard.tsx";
 
 export function BatchPage() {
   const [runs, setRuns] = useState<RunSummaryItem[]>([]);
@@ -393,6 +394,9 @@ export function BatchPage() {
           onImported={handleImported}
         />
       ) : null}
+
+      {/* 具身配对消融卡片（真实产物，非演示数据） */}
+      <EmbodiedAblationCard />
 
       {/* Measured 1200 Single-Problem Run Logs, Imported Problem Sets & Local Runs Table */}
       <MeasuredRunsSection

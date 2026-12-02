@@ -79,17 +79,19 @@ R0_VERDICT_INSTRUCTION = (
 
 
 def _r0_verdict(reply: str) -> str:
-    """Structured verdict first; an empty/unreviewable reply never passes (safe)."""
+    """Fail-closed: only a fully structured first-line VERDICT: PASS approves.
+
+    Empty, natural-language, malformed, prefix-polluted or otherwise
+    non-conforming replies are all treated as ISSUES (never approved).
+    VERDICT: ISSUES drives the bounded revision path.  Content after the first
+    verdict line is advisory only and does not change the verdict.
+    """
     if not reply or not reply.strip():
         return "ISSUES"
     first = reply.strip().splitlines()[0].strip().upper()
-    if "VERDICT: ISSUES" in first:
-        return "ISSUES"
-    if "VERDICT: PASS" in first:
+    if first == "VERDICT: PASS":
         return "PASS"
-    # Fallback for unstructured replies: only the first line is authoritative, so
-    # explanatory prose mentioning 'issues' cannot trigger a false block.
-    return "ISSUES" if "ISSUES" in first else "PASS"
+    return "ISSUES"
 
 
 PLANNER_PROMPT = (

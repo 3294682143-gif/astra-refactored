@@ -194,6 +194,12 @@ export interface AgentLoopOptions {
    * unparseable one, and every existing run stays byte-identical.
    */
   readonly allowExploration?: boolean;
+  /**
+   * v1.5 embodied-agentarts domain routing. Default/undefined is "math" and the
+   * loop is byte-identical to before; "embodied" dispatches to the embodied
+   * agent loop through the DomainPlugin contract instead of the math loop.
+   */
+  readonly domain?: "math" | "embodied";
 }
 
 /** Fixed trace kinds. No free-form kind is accepted. */
