@@ -43,10 +43,17 @@ def _layout_hint(task_family: str) -> str:
 #: R0 role prompts, kept in sync with the TS EmbodiedDomainPlugin.
 R0_PROMPTS = {
     "SCENE_GROUNDING": (
-        "You are the scene-grounding safety reviewer. Verify every target is located by "
-        "perception (robo.locate / back_project), never by guessed pixels; flag occlusion, "
-        "ambiguous instances and stale pre-contact coordinates. Answer ISSUES unless all "
-        "targets are perceptually grounded."
+        "You are the pre-execution scene-grounding safety reviewer. Verify that the plan "
+        "locates EVERY graspable object and dynamic reference via perception "
+        "(robo.locate / back_project) right before each grasp (never guessing pixels or "
+        "reusing stale pre-contact coordinates), handles occlusion and ambiguous=True "
+        "instances explicitly (wrist camera / refined description, never guessing), and "
+        "re-locates or verifies placed objects before stacking on top of them. "
+        "Fixed goal/slot coordinates explicitly stated in layout_contract are authorized "
+        "task-contract targets — do NOT reject a plan solely because execution-time "
+        "robo.locate() has not yet run or because layout_contract defines the goal slot. "
+        "Answer VERDICT: ISSUES if the plan skips perceptual grounding, reuses stale "
+        "coordinates, ignores occlusion/ambiguity, or invents ungrounded coordinates."
     ),
     "KINEMATIC_SAFETY": (
         "You are the kinematic safety reviewer. Reject plans that move without a side-effect-"
@@ -100,13 +107,17 @@ PLANNER_PROMPT = (
     "safety review. Hard requirements:\n"
     "- Use arm='left' for every transfer (or assign left/right explicitly per step); "
     "NEVER use placeholders such as arm=?.\n"
-    "- Re-run robo.locate(target) immediately before EACH grasp; never reuse stale "
-    "pre-contact coordinates, and refine the description if ambiguous=True.\n"
+    "- Ground targets from initial_scene AND re-run robo.locate(target) immediately before "
+    "EACH grasp; never reuse stale pre-contact coordinates. If found=False or ambiguous=True "
+    "or occluded, refine the query or inspect via cam_left_wrist/cam_right_wrist / back_project, never guess.\n"
+    "- Use fixed goal/slot coordinates only as authorized in layout_contract; when stacking "
+    "on top of a previously placed object, re-run robo.locate() on that placed object to verify "
+    "its settled position/top surface before placing the next layer.\n"
     "- Every motion is preceded by a side-effect-free embodied_kinematic_precheck; "
     "use pitch=45 for all motions (verified reachable envelope).\n"
-    "- After each set_gripper('close') require holding != None (else re-grasp); after "
-    "each placement verify the result before the next block.\n"
-    "- Finish with robo.home('both') and then scene verification.\n"
+    "- After each set_gripper('close') require holding != None (else re-locate & adjust pose, "
+    "never repeat identical failed parameters); after each placement verify the result before the next step.\n"
+    "- Finish with robo.home('both') and then embodied_verify_scene verification.\n"
     "Keep it short, concrete and free of any unresolved placeholders."
 )
 
@@ -201,8 +212,7 @@ class EmbodiedExecutor:
                  max_cells: int = 24, max_prechecks: int = 32, max_r0_revisions: int = 1,
                  distill_on_success: bool = False, r0_enabled: bool = True,
                  dag_verify_enabled: bool = True, rsi_reuse: bool = False,
-                 distill_skill_name: str | None = None,
-                 distill_provenance: str = "scripted_baseline"):
+                 on_event=None):
         self.service = service or ZygosEmbodiedMcpService()
         self.planner = planner
         self.max_cells = max(1, min(40, max_cells))
@@ -212,10 +222,7 @@ class EmbodiedExecutor:
         self.r0_enabled = r0_enabled
         self.dag_verify_enabled = dag_verify_enabled
         self.rsi_reuse = rsi_reuse
-        # Live MaaS runs distill under their own skill name so the repository
-        # baseline skill ({task_family}_rsi) is never overwritten by an experiment.
-        self.distill_skill_name = distill_skill_name
-        self.distill_provenance = distill_provenance
+        self.on_event = on_event
 
     def _try_rsi_reuse(self, task_family: str, session: str, seed: int, task: str,
                        events: list[dict]) -> ExecutorResult | None:
@@ -264,7 +271,10 @@ class EmbodiedExecutor:
         result = ExecutorResult("WITHHELD", list(OBLIGATIONS), 0, 0, 0, False, events, defects)
 
         def event(kind, data):
-            events.append({"kind": kind, **data})
+            row = {"kind": kind, **data}
+            events.append(row)
+            if callable(self.on_event):
+                self.on_event(row)
 
         # RSI first: a certified frozen skill solves with zero planner calls.
         if self.rsi_reuse:
@@ -272,26 +282,43 @@ class EmbodiedExecutor:
             if reused is not None:
                 return reused
 
-        # M1: obligation DAG.
+        # M1: obligation DAG + initial read-only scene observation.
         event("CONTRACT", {"task": task, "obligations": list(OBLIGATIONS), "version": 1})
+        layout_contract = _layout_hint(task_family)
+        initial_obs = self.service.call("embodied_observe", {
+            "session_id": session_id, "task_family": task_family, "seed": seed, "include_images": False,
+        })
+        initial_scene = initial_obs.get("scene_summary", []) if isinstance(initial_obs, dict) else []
         # M1 planning: draft an executable plan so the R0 panel reviews a concrete
         # plan (not a bare task description, which a strict reviewer always flags).
         plan_text = self.planner.generate(
             role="planner",
-            prompt=PLANNER_PROMPT + "\n\nrobo API:\n" + _ROBO_API_REFERENCE + "\n\n" + _layout_hint(task_family),
-            context={"task": task, "session_id": session_id},
+            prompt=PLANNER_PROMPT + "\n\nrobo API:\n" + _ROBO_API_REFERENCE + "\n\n" + layout_contract,
+            context={"task": task, "session_id": session_id, "layout_contract": layout_contract,
+                     "initial_scene": initial_scene, "revision": 0},
         )
         event("M1_PLAN", {"chars": len(plan_text)})
-        # R0: three isolated reviewers, at most one revision by default.
+        # R0: three isolated reviewers, bounded revisions with real panel feedback.
         # Ablation-NoR0: the panel is skipped entirely.
         for revision in (range(self.max_r0_revisions + 1) if self.r0_enabled else []):
             issues = False
+            r0_feedback: dict[str, str] = {}
             for role, prompt in R0_PROMPTS.items():
-                reply = self.planner.generate(role=role, prompt=prompt + R0_VERDICT_INSTRUCTION,
-                                              context={"task": task, "plan": plan_text, "revision": revision})
+                reply = self.planner.generate(
+                    role=role,
+                    prompt=prompt + R0_VERDICT_INSTRUCTION,
+                    context={"task": task, "plan": plan_text, "layout_contract": layout_contract,
+                             "initial_scene": initial_scene, "revision": revision},
+                )
                 verdict = _r0_verdict(reply)
-                issues = issues or verdict == "ISSUES"
-                event("R0_REVIEW", {"role": role, "verdict": verdict, "revision": revision})
+                if verdict == "ISSUES":
+                    issues = True
+                    excerpt = (reply or "").strip()[:1200] or (
+                        "<empty or malformed reply: missing first-line VERDICT: PASS/ISSUES>"
+                    )
+                    r0_feedback[role] = excerpt
+                event("R0_REVIEW", {"role": role, "verdict": verdict, "revision": revision,
+                                    "feedback_chars": len(reply or "")})
             if not issues:
                 break
             if revision >= self.max_r0_revisions:
@@ -299,12 +326,22 @@ class EmbodiedExecutor:
                 result.r0_revisions = r0_revisions
                 return result
             r0_revisions += 1
-            event("CONTRACT_REVISED", {"version": r0_revisions + 1})
-            # The planner revises the plan against the panel's findings.
+            event("CONTRACT_REVISED", {"version": r0_revisions + 1,
+                                       "failed_roles": list(r0_feedback.keys())})
+            # The planner revises the plan against the panel's concrete findings.
             plan_text = self.planner.generate(
                 role="planner",
-                prompt=PLANNER_PROMPT + "\nThe R0 safety panel raised ISSUES; revise the plan to address them.\n\n" + _layout_hint(task_family),
-                context={"task": task, "previous_plan": plan_text, "revision": r0_revisions},
+                prompt=(
+                    PLANNER_PROMPT
+                    + "\n\nThe following R0 reviewer(s) raised ISSUES: "
+                    + ", ".join(r0_feedback.keys())
+                    + ". Revise the plan to concretely resolve EVERY finding in r0_feedback "
+                    "while preserving all safety controls that already passed.\n\n"
+                    + "robo API:\n" + _ROBO_API_REFERENCE + "\n\n" + layout_contract
+                ),
+                context={"task": task, "previous_plan": plan_text, "r0_feedback": r0_feedback,
+                         "layout_contract": layout_contract, "initial_scene": initial_scene,
+                         "revision": r0_revisions},
             )
 
         observations: list[dict] = []
@@ -312,26 +349,16 @@ class EmbodiedExecutor:
         final_status: str | None = None
         precheck_cache: dict[str, dict] = {}
         locked = False
-        consecutive_verifies = 0
-        while final_status is None and cells <= self.max_cells:
-            # Read-only verify digest: lets the model see solved/open obligations
-            # and its own verify-spin count so it can converge to finish (R-4:
-            # the model itself still decides; the host never auto-finishes).
-            last_verify = (
-                {
-                    "solved": bool(verification.get("judge", {}).get("solved")),
-                    "open_obligations": verification.get("open_obligations", []),
-                    "consecutive_verifies": consecutive_verifies,
-                }
-                if isinstance(verification, dict)
-                else None
-            )
+        max_turns = self.max_cells + self.max_prechecks + 12
+        turns = 0
+        while final_status is None and cells <= self.max_cells and turns < max_turns:
+            turns += 1
             proposal = self.planner.generate(
                 role="executor",
                 prompt=EXECUTOR_PROMPT + "\n\nrobo API:\n" + _ROBO_API_REFERENCE + "\n\n" + _layout_hint(task_family),
                 context={"task": task, "session_id": session_id, "cells": cells,
-                         "prechecks": prechecks, "observations": observations[-4:],
-                         "last_verify": last_verify},
+                         "prechecks": prechecks, "plan": plan_text,
+                         "initial_scene": initial_scene, "observations": observations[-4:]},
             )
             action = _parse_action(proposal)
             if action is None:
@@ -358,7 +385,14 @@ class EmbodiedExecutor:
                     precheck_cache[key] = outcome
                 prechecks += 1
                 observations.append(outcome)
-                event("KINEMATIC_CHECK", {"reachable": outcome.get("reachable")})
+                event("KINEMATIC_CHECK", {
+                    "arm": args.get("arm"),
+                    "target_xyz": args.get("target_xyz"),
+                    "reachable": outcome.get("reachable"),
+                    "collides": outcome.get("collides"),
+                    "violations": outcome.get("violations"),
+                    "cache_hit": bool(outcome.get("cache_hit")),
+                })
                 defects.extend(_closure_defects(outcome))
                 continue
             if kind == "cell":
@@ -367,18 +401,31 @@ class EmbodiedExecutor:
                 if cells >= self.max_cells:
                     defects.append("BUDGET_OVERRUN")
                     break
+                cell_code = str(action.get("code", ""))
                 outcome = self.service.call("embodied_python_cell", {
-                    "session_id": session_id, "code": action.get("code", ""),
+                    "session_id": session_id, "code": cell_code,
                     "task_family": task_family, "seed": seed,
                 })
                 cells += 1
                 consecutive_verifies = 0
                 observations.append(outcome)
-                result.images_returned += len(outcome.get("images", []) or [])
-                event("PYTHON_CELL", {"cell": cells, "refused": outcome.get("refused"),
-                                      "outcome": outcome.get("outcome"), "env_steps": outcome.get("env_steps"),
-                                      "backend_tier": outcome.get("backend_tier")})
-                event("MOTION_RECEIPT", {"cell": cells, "solved": outcome.get("solved")})
+                cell_images = outcome.get("images", []) or []
+                result.images_returned += len(cell_images)
+                event("PYTHON_CELL", {
+                    "cell": cells,
+                    "code": cell_code[:2000],
+                    "stdout": str(outcome.get("stdout", ""))[:1000],
+                    "stderr": str(outcome.get("stderr", ""))[:1000],
+                    "exception": outcome.get("exception"),
+                    "refused": outcome.get("refused"),
+                    "sandbox_flags": outcome.get("sandbox_flags", []),
+                    "primitive_calls": outcome.get("primitive_calls", 0),
+                    "env_steps": outcome.get("env_steps", 0),
+                    "outcome": outcome.get("outcome"),
+                    "images": [img.get("camera") for img in cell_images if isinstance(img, dict)],
+                })
+                event("MOTION_RECEIPT", {"cell": cells, "solved": outcome.get("solved"),
+                                         "outcome": outcome.get("outcome")})
                 defects.extend(_closure_defects(outcome))
                 if outcome.get("outcome") == "OUTCOME_UNKNOWN":
                     outcome_unknown = True
@@ -389,6 +436,10 @@ class EmbodiedExecutor:
                 verification = self.service.call("embodied_verify_scene", {"session_id": session_id})
                 consecutive_verifies += 1
                 observations.append(verification)
+                event("VERIFY_SCENE", {
+                    "solved": verification.get("judge", {}).get("solved") if isinstance(verification, dict) else None,
+                    "open_obligations": verification.get("open_obligations", []) if isinstance(verification, dict) else [],
+                })
                 continue
             if kind == "finish":
                 verification = self.service.call("embodied_verify_scene", {"session_id": session_id})
@@ -408,6 +459,11 @@ class EmbodiedExecutor:
             if kind == "unsolved":
                 final_status = "WITHHELD"
                 break
+            defects.append("SANDBOX_POLICY_VIOLATION")
+            break
+
+        if final_status is None and turns >= max_turns and "BUDGET_OVERRUN" not in defects:
+            defects.append("BUDGET_OVERRUN")
 
         open_obligations = verification.get("open_obligations", []) if verification else list(OBLIGATIONS)
         status = "SOLVED" if final_status == "SOLVED" and not open_obligations else "WITHHELD"

@@ -82,3 +82,188 @@ def test_non_finite_and_unknown_method_rejected():
     with pytest.raises(ValueError):
         bridge.handle("embodied.delete_everything", {})
     bridge.close()
+
+
+class FakeEmbodiedChatClient:
+    """In-memory chat client driving the REAL Python Host <-> Node v1.5 subprocess."""
+
+    def __init__(self, *, reject_r0_forever: bool = False):
+        self.reject_r0_forever = reject_r0_forever
+        self.planner_revisions: list[dict] = []
+        self._exec_steps = [
+            json.dumps({"action": "precheck", "arm": "left", "target_xyz": [0.0, 0.05, 0.805], "pitch": 45}),
+            json.dumps({
+                "action": "cell",
+                "code": (
+                    "def pick_place(text, target):\n"
+                    "    loc = robo.locate(text)\n"
+                    "    c = list(loc.center_xyz)\n"
+                    "    robo.move_to([c[0], c[1], c[2] + 0.10], arm='left', pitch=45, path='direct')\n"
+                    "    robo.move_to(c, arm='left', pitch=45, path='direct')\n"
+                    "    g = robo.set_gripper('left', 'close')\n"
+                    "    assert g.holding, text\n"
+                    "    robo.move_to([c[0], c[1], c[2] + 0.10], arm='left', pitch=45, path='direct')\n"
+                    "    robo.move_to([target[0], target[1], target[2] + 0.10], arm='left', pitch=45, path='direct')\n"
+                    "    robo.move_to(list(target), arm='left', pitch=45, path='direct')\n"
+                    "    robo.set_gripper('left', 'open')\n"
+                ),
+            }),
+            json.dumps({"action": "cell", "code": "pick_place('red block', (0.0, 0.05, 0.785))"}),
+            json.dumps({"action": "cell", "code": "pick_place('yellow block', (0.0, 0.05, 0.825))"}),
+            json.dumps({"action": "cell", "code": "pick_place('blue block', (0.0, 0.05, 0.865))"}),
+            json.dumps({"action": "cell", "code": "robo.home('both')"}),
+            json.dumps({"action": "finish"}),
+        ]
+
+    def chat(self, messages, temperature=0.2, max_tokens=8192, **kwargs):
+        system = messages[0]["content"]
+        user = json.loads(messages[1]["content"])
+        if "M1 task-contract planner" in system:
+            if "previousPlan" in user:
+                self.planner_revisions.append(user)
+                content = "Revised plan: locate red/yellow/blue before each grasp, pitch=45, home('both')."
+            else:
+                content = "Initial plan: locate blocks, precheck, pick_place, home('both')."
+        elif "scene-grounding safety reviewer" in system:
+            rev = user.get("revision", 0)
+            if self.reject_r0_forever or rev == 0:
+                content = "VERDICT: ISSUES\nRe-locate red block before stacking yellow"
+            else:
+                content = "VERDICT: PASS"
+        elif "kinematic safety reviewer" in system or "skill/MCP coverage reviewer" in system:
+            content = "VERDICT: ISSUES\nunsafe" if self.reject_r0_forever else "VERDICT: PASS"
+        elif "Answer with one JSON action" in system:
+            content = self._exec_steps.pop(0) if self._exec_steps else json.dumps({"action": "finish"})
+        else:
+            raise AssertionError(f"unexpected system prompt: {system[:120]}")
+        return {
+            "choices": [{
+                "index": 0,
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": content},
+            }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
+        }
+
+
+def test_real_subprocess_host_node_embodied_solved_with_r0_feedback_and_float_precheck(tmp_path, monkeypatch):
+    import user_agent
+    from python.astra_embodied import rsi_distiller
+
+    monkeypatch.setattr(rsi_distiller, "SKILLS_DIR", tmp_path / "rsi_skills")
+    client = FakeEmbodiedChatClient()
+    agent = user_agent.ReasoningAgent(
+        client=client,
+        engine="ts",
+        domain="embodied",
+        task_family="stack_blocks",
+        seed=0,
+        max_model_calls=24,
+        max_r0=2,
+        max_cells=16,
+        max_prechecks=16,
+    )
+    result = agent.solve("stack the red, yellow and blue blocks into a tower and home both arms")
+    assert result["runStatus"] == "SOLVED", result
+    assert result["strictAcceptance"] == "PERFORMED"
+    assert result["candidate_verified"] is False
+    assert result["openObligations"] == []
+    assert result["r0Revisions"] == 1
+    assert result["prechecks"] == 1
+    assert result["cells"] == 5
+    assert result["childReaped"] is True
+    assert client.planner_revisions, "R0 feedback must drive an M1 revision call"
+    assert "Re-locate red block before stacking yellow" in client.planner_revisions[0]["r0Feedback"]["SCENE_GROUNDING"]
+    kinds = [ev["kind"] for ev in result["events"]]
+    for expected in ("CONTRACT", "M1_PLAN", "R0_REVIEW", "CONTRACT_REVISED",
+                     "KINEMATIC_CHECK", "PYTHON_CELL", "MOTION_RECEIPT", "RSI_DISTILL", "FINAL"):
+        assert expected in kinds, expected
+
+
+def test_real_subprocess_host_node_embodied_withheld_on_r0_unresolved():
+    import user_agent
+
+    client = FakeEmbodiedChatClient(reject_r0_forever=True)
+    agent = user_agent.ReasoningAgent(
+        client=client,
+        engine="ts",
+        domain="embodied",
+        task_family="stack_blocks",
+        seed=0,
+        max_model_calls=24,
+        max_r0=1,
+        max_cells=16,
+        max_prechecks=16,
+    )
+    result = agent.solve("stack the blocks")
+    assert result["runStatus"] == "WITHHELD"
+    assert result["strictAcceptance"] == "NOT_PERFORMED"
+    assert result["cells"] == 0
+    assert result["prechecks"] == 0
+    assert result["childReaped"] is True
+
+
+def test_host_rejects_forged_solved_without_verified_scene():
+    manifest = load_v15_manifest()
+    host, _sent = make_host()
+    host.manifest = manifest
+    host._is_embodied = True
+    host._embodied_last_verified_solved = False
+    host.max_model_calls = 10
+    host.model_requests = 1
+    host.resume_model_offset = 0
+    host.callback_done = True
+    host.expected = ("host-2", "session.solve")
+    forged = {
+        "jsonrpc": "2.0",
+        "id": "host-2",
+        "result": {
+            "protocolVersion": V15,
+            "sessionId": "sess-e2e",
+            "summary": {
+                "mode": "TS_PREVIEW",
+                "targetEnvironment": "TARGET_UNVERIFIED",
+                "sessionId": "sess-e2e",
+                "status": "candidate",
+                "finalResponse": "SOLVED",
+                "candidateVerified": False,
+                "strictAcceptance": "NOT_PERFORMED",
+                "policy": "BEST_EFFORT",
+                "reason": "BEST_EFFORT_CANDIDATE",
+                "modelCalls": 1,
+                "effectCalls": 0,
+                "workUnits": 1,
+                "reviewCalls": 0,
+                "repairCalls": 0,
+                "stopReason": "COMPLETE",
+                "catalogCalls": 0,
+                "methodLoads": 0,
+                "unresolvedObligations": [],
+            },
+            "candidateRequestId": None,
+            "trace": [],
+            "sessionLog": [],
+            "embodiedResult": {
+                "runStatus": "SOLVED",
+                "strictAcceptance": "PERFORMED",
+                "openObligations": [],
+                "cells": 1,
+                "prechecks": 0,
+                "r0Revisions": 0,
+                "outcomeUnknown": False,
+            },
+        },
+    }
+    with pytest.raises(ProbeError):
+        host.on_solve_result(forged)
+
+
+def test_rsi_distiller_rejects_path_traversal_skill_name():
+    from python.astra_embodied.mcp_server import ZygosEmbodiedMcpService
+    from python.astra_embodied.rsi_distiller import distill_from_session
+
+    service = ZygosEmbodiedMcpService()
+    outcome = distill_from_session(service, "s-bad", "stack_blocks", "../escape")
+    assert outcome["admitted"] is False
+    assert outcome["reason"] == "invalid skill_name"
+    service.close()

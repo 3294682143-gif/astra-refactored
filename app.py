@@ -311,22 +311,28 @@ def _solve_embodied(payload: Mapping[str, Any], problem: str, *, planner=None) -
             engine="ts",
             domain="embodied",
             problem_seconds=seconds,
+            max_model_calls=int(payload.get("max_model_calls", 48)),
+            max_r0=int(payload.get("max_r0", 2)),
             max_cells=int(payload.get("max_cells", 24)),
+            max_prechecks=int(payload.get("max_prechecks", 32)),
+            task_family=str(payload.get("task_family", "stack_blocks")),
+            seed=int(payload.get("seed", 0)),
         )
         result = agent.solve(problem, payload.get("metadata"))
     except Exception as exc:
         return {"response": f"具身执行失败: {exc}", "status": "error"}
-    embodied = result.get("response") if isinstance(result.get("response"), dict) else result
+    embodied = result.get("embodiedResult") if isinstance(result.get("embodiedResult"), dict) else result
+    run_status = embodied.get("runStatus", "WITHHELD")
     response = {
-        "run_status": embodied.get("runStatus", "WITHHELD"),
+        "run_status": run_status,
         "open_obligations": embodied.get("openObligations", []),
         "cells": embodied.get("cells", 0),
         "prechecks": embodied.get("prechecks", 0),
         "r0_revisions": embodied.get("r0Revisions", 0),
         "outcome_unknown": embodied.get("outcomeUnknown", False),
-        "events": embodied.get("events", []),
+        "events": result.get("events", []),
         "candidate_verified": False,
-        "strictAcceptance": "PERFORMED" if embodied.get("runStatus") == "SOLVED" else "NOT_PERFORMED",
+        "strictAcceptance": "PERFORMED" if run_status == "SOLVED" else "NOT_PERFORMED",
     }
     return {"response": response, "status": "success"}
 

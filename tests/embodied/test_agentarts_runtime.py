@@ -60,7 +60,10 @@ def success_script():
     ]
 
 
-def test_full_episode_solved_with_rsi_distill():
+def test_full_episode_solved_with_rsi_distill(tmp_path, monkeypatch):
+    from python.astra_embodied import rsi_distiller
+
+    monkeypatch.setattr(rsi_distiller, "SKILLS_DIR", tmp_path / "rsi_skills")
     planner = ScriptedPlanner(success_script())
     executor = EmbodiedExecutor(planner=planner, distill_on_success=True)
     result = executor.solve("stack the blocks", session_id="p3-full", task_family="stack_blocks", seed=0)

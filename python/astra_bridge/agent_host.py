@@ -331,7 +331,9 @@ class AgentHost(_Host):
     def __init__(self, manifest, session_id, deadline, problem, problem_hash,
                  options, client, *, python_sandbox_profile=None,
                  generated_python_gate=None, observer=None,
-                 node_version=None, model_endpoint=None):
+                 node_version=None, model_endpoint=None,
+                 domain="math", max_cells=24, max_prechecks=32,
+                 task_family="stack_blocks", seed=0):
         if manifest.get("protocolVersion") not in (AGENT_HOST_VERSION, AGENT_HOST_V15_EMBODIED_VERSION):
             _fail()
         super().__init__(manifest, session_id, None, deadline)
@@ -352,6 +354,18 @@ class AgentHost(_Host):
                 "resumeSessionLog", "resumeContractVersion", "resumeHistory",
             ),
         )
+        if domain not in ("math", "embodied"):
+            _fail()
+        self.domain = domain
+        self._is_embodied = (
+            manifest.get("protocolVersion") == AGENT_HOST_V15_EMBODIED_VERSION
+            and self.domain == "embodied"
+        )
+        self.max_cells = min(max(1, int(max_cells)), 40)
+        self.max_prechecks = min(max(0, int(max_prechecks)), 64)
+        self.task_family = str(task_family or "stack_blocks")
+        self.seed = int(seed)
+        self._embodied_last_verified_solved = False
         if not isinstance(options["deriveBudget"], bool):
             _fail()
         self.derive_budget = options["deriveBudget"]
@@ -377,7 +391,7 @@ class AgentHost(_Host):
         self.max_method_loads = _bounded_int(options["maxMethodLoads"], 0, _MAX_METHOD_LOADS)
         self.max_repairs = _bounded_int(options["maxRepairs"], 0, 3)
         self.max_consensus = _bounded_int(options["maxConsensus"], 0, 8)
-        self.max_r0 = _bounded_int(options["maxR0"], 0, 1)
+        self.max_r0 = _bounded_int(options["maxR0"], 0, 3 if self._is_embodied else 1)
         # The R0 stage is a fixed, bounded planning shape: three independent
         # role reviews plus at most one recheck and one revision. When the
         # profile explicitly enables it, the front allowance must be able to
@@ -1018,16 +1032,32 @@ class AgentHost(_Host):
         bound = dict(params)
         bound["sessionId"] = self.session_id
         bound["problemHash"] = self.problem_hash
+        if method in ("embodied.observe", "embodied.cell_execute"):
+            tf = getattr(self, "task_family", None)
+            sd = getattr(self, "seed", None)
+            if "taskFamily" not in bound and "task_family" not in bound and tf:
+                bound["taskFamily"] = tf
+            if "seed" not in bound and sd is not None:
+                bound["seed"] = sd
         if self._embodied_bridge is None:
             from .embodied_host_bridge import EmbodiedHostBridge
             self._embodied_bridge = EmbodiedHostBridge()
         result = self._embodied_bridge.handle(method, bound)
+        if method == "embodied.cell_execute":
+            self._embodied_last_verified_solved = False
+        elif method == "embodied.verify_scene" and isinstance(result, dict):
+            self._embodied_last_verified_solved = bool(
+                not result.get("open_obligations")
+                and isinstance(result.get("judge"), dict)
+                and result["judge"].get("solved") is True
+            )
         if isinstance(result, dict) and result.get("outcome") == "OUTCOME_UNKNOWN":
             self.embodied_outcome_unknown = True
         self._emit("effect_returned", {
             "effectId": frame_id, "action": method,
             "status": "UNKNOWN" if self.embodied_outcome_unknown else "COMPLETE",
         })
+        self.callback_done = False
         self.send(
             self.proc,
             {
@@ -1042,12 +1072,14 @@ class AgentHost(_Host):
             },
             method,
         )
+        self.pending_is_callback = True
 
     def on_model(self, frame_id, params):
         ordinal = self.model_requests + 1
         if ordinal > self.max_model_calls:
             _fail("BUDGET")
-        if self.model_requests == 0 and self._methods_enabled():
+        is_embodied = bool(getattr(self, "_is_embodied", False))
+        if not is_embodied and self.model_requests == 0 and self._methods_enabled():
             if self.catalog_calls != 1 or not self.callback_done:
                 _fail()
         if self.remaining_ms() <= _MIN_REMAINING_MS:
@@ -1064,240 +1096,241 @@ class AgentHost(_Host):
             _fail()
         if request["maxTokens"] != _MAX_TOKENS:
             _fail()
-        # Stage quotas, in the fixed order: the total cap (already checked as
-        # ``ordinal``), then the front-stage ceiling for R0/review calls, then
-        # the finalization reserve that only bars fresh WORK/CONSENSUS turns
-        # once a candidate-bearing turn has really happened. Both refusals use
-        # the existing BUDGET vocabulary.
-        if request["phase"] in _FRONT_PHASES:
-            if self.front_spent >= self.front_budget:
-                _fail("BUDGET")
-        elif request["phase"] in ("WORK", "CONSENSUS"):
-            if (
-                self.candidate_stage_seen
-                and self.max_model_calls - self.model_requests <= self.tail_reserve
-            ):
-                _fail("BUDGET")
-        if request["phase"] in ("R2", "R4"):
-            # Bounded review rounds share one authorized review budget. R4 is
-            # only a re-review after at least one evidence-triggered repair.
-            if self.review_calls >= self.max_reviews:
-                _fail("BUDGET")
-            if request["phase"] == "R4" and self.repair_calls < 1:
-                _fail()
-        elif request["phase"] == "REPAIR":
-            # A bounded sequence of evidence-triggered revisions: at most one
-            # per review round, never more than the authorized repair budget.
-            if self.max_repairs < 1:
-                _fail("BUDGET")
-            if self.review_calls < 1:
-                _fail()
-            if self.repair_calls >= self.max_repairs:
-                _fail("BUDGET")
-            # At most one revision per review round: a REPAIR must be preceded
-            # by a review that has not already produced a repair.
-            if self.repair_calls >= self.review_calls:
-                _fail()
-            if self.max_model_calls - self.model_requests < 1:
-                _fail("BUDGET")
-        elif request["phase"] == "CONSENSUS":
-            # A bounded blind re-solve / adjudication before candidate delivery.
-            # It never follows a review and never produces a Host artifact by
-            # itself; only the selected packet is later accepted by Node.
-            if self.max_consensus < 1 or self.consensus_calls >= self.max_consensus:
-                _fail("BUDGET")
-            if self.review_calls > 0:
-                _fail()
-            if not any(
-                isinstance(record, dict)
-                and isinstance(record.get("request"), dict)
-                and record["request"].get("phase") == "WORK"
-                for record in self.history.values()
-            ):
-                _fail()
-        else:
-            if self.review_calls > 0:
-                _fail()
         if request_id in self.history:
             _fail()
-        # A task that already yielded this session is never scheduled again:
-        # the check runs before the context validation and before any client
-        # call, so a re-dispatch of a yielded task costs no new model call.
-        if request["phase"] == "WORK":
-            if request["taskId"] in yielded_task_ids(self.history, self.effects):
-                _fail()
-        body = validate_context(
-            request, self.problem, self.session_id, self.problem_hash,
-            self.history, self.effects, self.catalog, self.method_assets,
-        )
-        if request["phase"] == "WORK":
-            # The fixed policy is control data: the Host re-checks the exact
-            # four-field identity itself and never trusts a body-supplied
-            # threshold.
-            policy = body.get("progressPolicy")
-            if not isinstance(policy, dict) or not same_json(policy, PROGRESS_POLICY):
-                _fail()
-            reserve_ok = self.max_model_calls - self.model_requests >= 2 + self.max_reviews
-            task_id = request["taskId"]
-            control_provenance = body.get("controlRouteProvenance")
-            provenance = (
-                control_provenance
-                if control_provenance is not None
-                else body["routeProvenance"]
+        if not is_embodied:
+            # Stage quotas, in the fixed order: the total cap (already checked as
+            # ``ordinal``), then the front-stage ceiling for R0/review calls, then
+            # the finalization reserve that only bars fresh WORK/CONSENSUS turns
+            # once a candidate-bearing turn has really happened. Both refusals use
+            # the existing BUDGET vocabulary.
+            if request["phase"] in _FRONT_PHASES:
+                if self.front_spent >= self.front_budget:
+                    _fail("BUDGET")
+            elif request["phase"] in ("WORK", "CONSENSUS"):
+                if (
+                    self.candidate_stage_seen
+                    and self.max_model_calls - self.model_requests <= self.tail_reserve
+                ):
+                    _fail("BUDGET")
+            if request["phase"] in ("R2", "R4"):
+                # Bounded review rounds share one authorized review budget. R4 is
+                # only a re-review after at least one evidence-triggered repair.
+                if self.review_calls >= self.max_reviews:
+                    _fail("BUDGET")
+                if request["phase"] == "R4" and self.repair_calls < 1:
+                    _fail()
+            elif request["phase"] == "REPAIR":
+                # A bounded sequence of evidence-triggered revisions: at most one
+                # per review round, never more than the authorized repair budget.
+                if self.max_repairs < 1:
+                    _fail("BUDGET")
+                if self.review_calls < 1:
+                    _fail()
+                if self.repair_calls >= self.max_repairs:
+                    _fail("BUDGET")
+                # At most one revision per review round: a REPAIR must be preceded
+                # by a review that has not already produced a repair.
+                if self.repair_calls >= self.review_calls:
+                    _fail()
+                if self.max_model_calls - self.model_requests < 1:
+                    _fail("BUDGET")
+            elif request["phase"] == "CONSENSUS":
+                # A bounded blind re-solve / adjudication before candidate delivery.
+                # It never follows a review and never produces a Host artifact by
+                # itself; only the selected packet is later accepted by Node.
+                if self.max_consensus < 1 or self.consensus_calls >= self.max_consensus:
+                    _fail("BUDGET")
+                if self.review_calls > 0:
+                    _fail()
+                if not any(
+                    isinstance(record, dict)
+                    and isinstance(record.get("request"), dict)
+                    and record["request"].get("phase") == "WORK"
+                    for record in self.history.values()
+                ):
+                    _fail()
+            else:
+                if self.review_calls > 0:
+                    _fail()
+            # A task that already yielded this session is never scheduled again:
+            # the check runs before the context validation and before any client
+            # call, so a re-dispatch of a yielded task costs no new model call.
+            if request["phase"] == "WORK":
+                if request["taskId"] in yielded_task_ids(self.history, self.effects):
+                    _fail()
+            body = validate_context(
+                request, self.problem, self.session_id, self.problem_hash,
+                self.history, self.effects, self.catalog, self.method_assets,
             )
-            pending_new_provenance = None
-            dep_provenance = body["dependencyProvenance"]
-            pending_new_dependency = None
-            # A redo request (already recorded, or proposed by this very body)
-            # suppresses the route/continuation proposal flags: the remaining
-            # budget must stay reserved for the redo WORK and its R2 review.
-            prospective_redo_used = (
-                self.redo_record is not None or body["revisionProvenance"] is not None
-            )
-            if provenance is not None and dep_provenance is not None:
-                _fail()
-            if dep_provenance is not None:
-                if not isinstance(dep_provenance, dict):
+            if request["phase"] == "WORK":
+                # The fixed policy is control data: the Host re-checks the exact
+                # four-field identity itself and never trusts a body-supplied
+                # threshold.
+                policy = body.get("progressPolicy")
+                if not isinstance(policy, dict) or not same_json(policy, PROGRESS_POLICY):
                     _fail()
-                recorded_dep = self.dependency_admissions.get(task_id)
-                if recorded_dep is None:
-                    if len(self.dependency_admissions) >= 2:
-                        _fail()
-                    if task_id != "dep-task-" + dep_provenance["sourceRequestId"]:
-                        _fail()
-                    if self.max_model_calls - self.model_requests < 1 + self.max_reviews:
-                        _fail()
-                    completed = len(project_artifacts(
-                        self.history, self.session_id, self.problem_hash,
-                    )["rows"])
-                    if self.max_work_units - completed < 1:
-                        _fail()
-                    if self.remaining_ms() <= _MIN_REMAINING_MS:
-                        _fail()
-                    pending_new_dependency = copy.deepcopy(dep_provenance)
-                elif not same_json(recorded_dep, dep_provenance):
-                    _fail()
-            if provenance is not None:
-                if not isinstance(provenance, dict):
-                    _fail()
-                recorded = self.route_admissions.get(task_id)
-                if recorded is None:
-                    if self.route_admissions:
-                        _fail()
-                    if task_id != "route-task-" + provenance["sourceRequestId"]:
-                        _fail()
-                    if self.max_model_calls - self.model_requests < 1 + self.max_reviews:
-                        _fail()
-                    completed = len(project_artifacts(
-                        self.history, self.session_id, self.problem_hash,
-                    )["rows"])
-                    if self.max_work_units - completed < 1:
-                        _fail()
-                    if self.remaining_ms() <= _MIN_REMAINING_MS:
-                        _fail()
-                    pending_new_provenance = copy.deepcopy(provenance)
-                elif not same_json(recorded, provenance):
-                    _fail()
-            cached_tool = any(
-                isinstance(entry, dict)
-                and isinstance(entry.get("request"), dict)
-                and isinstance(entry["request"].get("binding"), dict)
-                and entry["request"]["binding"].get("taskId") == task_id
-                and (
-                    entry["request"].get("action", {}).get("action") in ("tool", "math_asset")
-                    or entry.get("receipt", {}).get("source") == "PROGRAM_OBSERVATION"
+                reserve_ok = self.max_model_calls - self.model_requests >= 2 + self.max_reviews
+                task_id = request["taskId"]
+                control_provenance = body.get("controlRouteProvenance")
+                provenance = (
+                    control_provenance
+                    if control_provenance is not None
+                    else body["routeProvenance"]
                 )
-                for entry in self.effects
-            )
-            cached_method = any(
-                isinstance(entry, dict)
-                and isinstance(entry.get("request"), dict)
-                and isinstance(entry["request"].get("binding"), dict)
-                and entry["request"]["binding"].get("taskId") == task_id
-                and entry["request"].get("action", {}).get("action") == "method"
-                for entry in self.effects
-            )
-            allow_tools, allow_methods = self._advertised_actions(
-                reserve_ok, cached_tool, cached_method,
-            )
-            if not self.derive_budget:
-                if body["allowTools"] != allow_tools:
+                pending_new_provenance = None
+                dep_provenance = body["dependencyProvenance"]
+                pending_new_dependency = None
+                # A redo request (already recorded, or proposed by this very body)
+                # suppresses the route/continuation proposal flags: the remaining
+                # budget must stay reserved for the redo WORK and its R2 review.
+                prospective_redo_used = (
+                    self.redo_record is not None or body["revisionProvenance"] is not None
+                )
+                if provenance is not None and dep_provenance is not None:
                     _fail()
-                if body["allowMethods"] != allow_methods:
+                if dep_provenance is not None:
+                    if not isinstance(dep_provenance, dict):
+                        _fail()
+                    recorded_dep = self.dependency_admissions.get(task_id)
+                    if recorded_dep is None:
+                        if len(self.dependency_admissions) >= 2:
+                            _fail()
+                        if task_id != "dep-task-" + dep_provenance["sourceRequestId"]:
+                            _fail()
+                        if self.max_model_calls - self.model_requests < 1 + self.max_reviews:
+                            _fail()
+                        completed = len(project_artifacts(
+                            self.history, self.session_id, self.problem_hash,
+                        )["rows"])
+                        if self.max_work_units - completed < 1:
+                            _fail()
+                        if self.remaining_ms() <= _MIN_REMAINING_MS:
+                            _fail()
+                        pending_new_dependency = copy.deepcopy(dep_provenance)
+                    elif not same_json(recorded_dep, dep_provenance):
+                        _fail()
+                if provenance is not None:
+                    if not isinstance(provenance, dict):
+                        _fail()
+                    recorded = self.route_admissions.get(task_id)
+                    if recorded is None:
+                        if self.route_admissions:
+                            _fail()
+                        if task_id != "route-task-" + provenance["sourceRequestId"]:
+                            _fail()
+                        if self.max_model_calls - self.model_requests < 1 + self.max_reviews:
+                            _fail()
+                        completed = len(project_artifacts(
+                            self.history, self.session_id, self.problem_hash,
+                        )["rows"])
+                        if self.max_work_units - completed < 1:
+                            _fail()
+                        if self.remaining_ms() <= _MIN_REMAINING_MS:
+                            _fail()
+                        pending_new_provenance = copy.deepcopy(provenance)
+                    elif not same_json(recorded, provenance):
+                        _fail()
+                cached_tool = any(
+                    isinstance(entry, dict)
+                    and isinstance(entry.get("request"), dict)
+                    and isinstance(entry["request"].get("binding"), dict)
+                    and entry["request"]["binding"].get("taskId") == task_id
+                    and (
+                        entry["request"].get("action", {}).get("action") in ("tool", "math_asset")
+                        or entry.get("receipt", {}).get("source") == "PROGRAM_OBSERVATION"
+                    )
+                    for entry in self.effects
+                )
+                cached_method = any(
+                    isinstance(entry, dict)
+                    and isinstance(entry.get("request"), dict)
+                    and isinstance(entry["request"].get("binding"), dict)
+                    and entry["request"]["binding"].get("taskId") == task_id
+                    and entry["request"].get("action", {}).get("action") == "method"
+                    for entry in self.effects
+                )
+                allow_tools, allow_methods = self._advertised_actions(
+                    reserve_ok, cached_tool, cached_method,
+                )
+                if not self.derive_budget:
+                    if body["allowTools"] != allow_tools:
+                        _fail()
+                    if body["allowMethods"] != allow_methods:
+                        _fail()
+                expected_allow_route = (
+                    not self.route_admissions
+                    and pending_new_provenance is None
+                    and not prospective_redo_used
+                    and self.max_model_calls - self.model_requests >= 2 + self.max_reviews
+                    and self.max_work_units - len(project_artifacts(
+                        self.history, self.session_id, self.problem_hash,
+                    )["rows"]) >= 2
+                    and self.remaining_ms() > _MIN_REMAINING_MS
+                )
+                if not self.derive_budget and body["allowRouteProposal"] is not expected_allow_route:
                     _fail()
-            expected_allow_route = (
-                not self.route_admissions
-                and pending_new_provenance is None
-                and not prospective_redo_used
-                and self.max_model_calls - self.model_requests >= 2 + self.max_reviews
-                and self.max_work_units - len(project_artifacts(
-                    self.history, self.session_id, self.problem_hash,
-                )["rows"]) >= 2
-                and self.remaining_ms() > _MIN_REMAINING_MS
-            )
-            if not self.derive_budget and body["allowRouteProposal"] is not expected_allow_route:
-                _fail()
-            expected_allow_continuation = (
-                len(self.dependency_admissions) + (1 if pending_new_dependency is not None else 0) < 2
-                and not prospective_redo_used
-                and self.max_model_calls - self.model_requests >= 2 + self.max_reviews
-                and self.max_work_units - len(project_artifacts(
-                    self.history, self.session_id, self.problem_hash,
-                )["rows"]) >= 2
-                and self.remaining_ms() > _MIN_REMAINING_MS
-            )
-            if not self.derive_budget and body["allowTaskContinuation"] is not expected_allow_continuation:
-                _fail()
-            revision = body["revisionProvenance"]
-            redo_used = self.redo_record is not None
-            pending_redo = None
-            if revision is not None:
-                if not isinstance(revision, dict):
+                expected_allow_continuation = (
+                    len(self.dependency_admissions) + (1 if pending_new_dependency is not None else 0) < 2
+                    and not prospective_redo_used
+                    and self.max_model_calls - self.model_requests >= 2 + self.max_reviews
+                    and self.max_work_units - len(project_artifacts(
+                        self.history, self.session_id, self.problem_hash,
+                    )["rows"]) >= 2
+                    and self.remaining_ms() > _MIN_REMAINING_MS
+                )
+                if not self.derive_budget and body["allowTaskContinuation"] is not expected_allow_continuation:
+                    _fail()
+                revision = body["revisionProvenance"]
+                redo_used = self.redo_record is not None
+                pending_redo = None
+                if revision is not None:
+                    if not isinstance(revision, dict):
+                        _fail()
+                    if redo_used:
+                        if not same_json(self.redo_record, revision):
+                            _fail()
+                    else:
+                        if self.max_model_calls - self.model_requests < 1 + self.max_reviews:
+                            _fail()
+                        completed = len(project_artifacts(
+                            self.history, self.session_id, self.problem_hash,
+                        )["rows"])
+                        if self.max_work_units - completed < 1:
+                            _fail()
+                        if self.remaining_ms() <= _MIN_REMAINING_MS:
+                            _fail()
+                        pending_redo = copy.deepcopy(revision)
+                        redo_used = True
+                expected_allow_redo = (
+                    not redo_used
+                    and self.max_model_calls - self.model_requests >= 2 + self.max_reviews
+                    and self.max_work_units - len(project_artifacts(
+                        self.history, self.session_id, self.problem_hash,
+                    )["rows"]) >= 2
+                    and self.remaining_ms() > _MIN_REMAINING_MS
+                )
+                if not self.derive_budget and body["allowArtifactRedo"] is not expected_allow_redo:
                     _fail()
                 if redo_used:
-                    if not same_json(self.redo_record, revision):
+                    if body["allowRouteProposal"] is not False:
                         _fail()
-                else:
-                    if self.max_model_calls - self.model_requests < 1 + self.max_reviews:
+                    if body["allowTaskContinuation"] is not False:
                         _fail()
-                    completed = len(project_artifacts(
-                        self.history, self.session_id, self.problem_hash,
-                    )["rows"])
-                    if self.max_work_units - completed < 1:
-                        _fail()
-                    if self.remaining_ms() <= _MIN_REMAINING_MS:
-                        _fail()
-                    pending_redo = copy.deepcopy(revision)
-                    redo_used = True
-            expected_allow_redo = (
-                not redo_used
-                and self.max_model_calls - self.model_requests >= 2 + self.max_reviews
-                and self.max_work_units - len(project_artifacts(
-                    self.history, self.session_id, self.problem_hash,
-                )["rows"]) >= 2
-                and self.remaining_ms() > _MIN_REMAINING_MS
-            )
-            if not self.derive_budget and body["allowArtifactRedo"] is not expected_allow_redo:
-                _fail()
-            if redo_used:
-                if body["allowRouteProposal"] is not False:
+                expected_allow_final = (
+                    body["protectedCandidate"] is not None
+                    and self.max_model_calls - self.model_requests >= 1 + self.max_reviews
+                )
+                if not self.derive_budget and body["allowFinal"] is not expected_allow_final:
                     _fail()
-                if body["allowTaskContinuation"] is not False:
+                if self.remaining_ms() <= _MIN_REMAINING_MS:
                     _fail()
-            expected_allow_final = (
-                body["protectedCandidate"] is not None
-                and self.max_model_calls - self.model_requests >= 1 + self.max_reviews
-            )
-            if not self.derive_budget and body["allowFinal"] is not expected_allow_final:
-                _fail()
-            if self.remaining_ms() <= _MIN_REMAINING_MS:
-                _fail()
-            if pending_redo is not None:
-                self.redo_record = pending_redo
-            if pending_new_provenance is not None:
-                self.route_admissions[task_id] = pending_new_provenance
-            if pending_new_dependency is not None:
-                self.dependency_admissions[task_id] = pending_new_dependency
+                if pending_redo is not None:
+                    self.redo_record = pending_redo
+                if pending_new_provenance is not None:
+                    self.route_admissions[task_id] = pending_new_provenance
+                if pending_new_dependency is not None:
+                    self.dependency_admissions[task_id] = pending_new_dependency
         if self.remaining_ms() <= _MIN_REMAINING_MS:
             _fail("DEADLINE_EXCEEDED")
         deadline = min(self.deadline, time.monotonic() + request["remainingMs"] / 1000.0)
@@ -1767,6 +1800,48 @@ class AgentHost(_Host):
         payload(self.manifest, "session.solve", "result", result, self.session_id)
         if self.model_requests > self.resume_model_offset and not self.callback_done:
             _fail()
+        if getattr(self, "_is_embodied", False):
+            embodied_res = result.get("embodiedResult")
+            summary = result.get("summary")
+            if not isinstance(embodied_res, dict) or not isinstance(summary, dict):
+                _fail()
+            _exact_keys(summary, _SUMMARY_FIELDS)
+            if summary["sessionId"] != self.session_id:
+                _fail()
+            if summary["candidateVerified"] is not False or summary["strictAcceptance"] != "NOT_PERFORMED":
+                _fail()
+            if (
+                not _is_int(summary["modelCalls"])
+                or summary["modelCalls"] < self.model_requests
+                or summary["modelCalls"] > self.max_model_calls
+            ):
+                _fail()
+            if embodied_res.get("runStatus") == "SOLVED":
+                if (
+                    getattr(self, "_embodied_last_verified_solved", False) is not True
+                    or embodied_res.get("openObligations") != []
+                    or embodied_res.get("outcomeUnknown") is not False
+                ):
+                    _fail()
+            self.solve_result = copy.deepcopy(result)
+            raw_events = result.get("sessionLog")
+            if isinstance(raw_events, list):
+                for ev in raw_events:
+                    if not isinstance(ev, dict):
+                        continue
+                    kind = ev.get("kind")
+                    data = ev.get("data")
+                    if not isinstance(data, dict):
+                        continue
+                    clean_data = {k: v for k, v in data.items() if not k.startswith("__")}
+                    if kind in (
+                        "CONTRACT", "M1_PLAN", "R0_REVIEW", "CONTRACT_REVISED",
+                        "KINEMATIC_CHECK", "PYTHON_CELL", "MOTION_RECEIPT",
+                        "PERCEPTION_FRAME", "REPAIR", "RSI_DISTILL", "FINAL",
+                    ):
+                        self._emit(kind, clean_data)
+            self.expected = None
+            return
         summary = result["summary"]
         _exact_keys(summary, _SUMMARY_FIELDS)
         if summary["sessionId"] != self.session_id:

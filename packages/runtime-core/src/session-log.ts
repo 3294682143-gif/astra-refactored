@@ -22,6 +22,7 @@ export type SessionLogSchemaVersion = typeof SESSION_LOG_SCHEMA_VERSION;
 export const SESSION_LOG_KIND = [
   "SESSION_INIT",
   "CONTRACT",
+  "M1_PLAN",
   "CONTRACT_REVISED",
   "MODEL_REQUEST",
   "TASK_STARTED",
@@ -93,6 +94,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export class SessionLog {
   private readonly records: SessionLogEvent[] = [];
 
+  constructor(private readonly allowFiniteFloats: boolean = false) {}
+
   get length(): number {
     return this.records.length;
   }
@@ -111,14 +114,14 @@ export class SessionLog {
     if (this.records.length >= MAX_EVENTS) {
       throw new Error("SESSION_LOG_BOUND");
     }
-    const frozen = p2Snapshot(data) as Readonly<Record<string, unknown>>;
+    const frozen = p2Snapshot(data, this.allowFiniteFloats) as Readonly<Record<string, unknown>>;
     const previous =
       this.records.length === 0 ? "" : String((this.records[this.records.length - 1] as SessionLogEvent).data["__chain"] ?? "");
     const event: SessionLogEvent = Object.freeze({
       seq: this.records.length + 1,
       schemaVersion: SESSION_LOG_SCHEMA_VERSION,
       kind,
-      data: p2Snapshot({ ...frozen, __chain: chainedEvent(kind, frozen, previous) }) as Readonly<Record<string, unknown>>,
+      data: p2Snapshot({ ...frozen, __chain: chainedEvent(kind, frozen, previous) }, this.allowFiniteFloats) as Readonly<Record<string, unknown>>,
     });
     this.records.push(event);
     return event;

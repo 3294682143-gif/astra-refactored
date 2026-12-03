@@ -48,22 +48,14 @@ def _load_env() -> None:
                 os.environ.setdefault(key.strip(), value.strip())
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Live MaaS embodied SOLVED + RSI distillation experiment")
-    parser.add_argument("--task-family", default="stack_blocks")
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--backend", choices=("cpu", "mujoco", "auto"), default="cpu")
-    parser.add_argument("--max-cells", type=int, default=16)
-    parser.add_argument("--max-prechecks", type=int, default=20)
-    parser.add_argument("--max-r0-revisions", type=int, default=2)
-    parser.add_argument("--skill-name", default=None,
-                        help="distilled skill name (default {task_family}_maas_live_rsi; "
-                             "never overwrites the repository baseline skill)")
-    parser.add_argument("--verify-rsi-reuse", action="store_true",
-                        help="after SOLVED + admitted distillation, verify zero-LLM reuse on unseen seed 42")
-    parser.add_argument("--record-video", action="store_true",
-                        help="export the backend's recorded render stream to MP4 after the run")
-    return parser.parse_args()
+def _log_event(row: dict) -> None:
+    kind = row.get("kind", "EVENT")
+    details = []
+    for k in ("role", "verdict", "revision", "version", "arm", "reachable", "cell",
+              "outcome", "exception", "solved", "open_obligations", "status", "reason", "admitted"):
+        if k in row and row[k] is not None:
+            details.append(f"{k}={row[k]}")
+    print(f"[LIVE] {kind} " + " ".join(details), flush=True)
 
 
 def main() -> int:
@@ -77,16 +69,16 @@ def main() -> int:
     task = TASK_PROMPTS.get(args.task_family,
                             f"complete the {args.task_family} task and home both arms")
     planner = MaasPlanner.from_env()
-    service = ZygosEmbodiedMcpService(backend_kind=args.backend, record_video=args.record_video)
+    model_name = getattr(planner.client, "model", os.environ.get("MODEL_NAME", "unknown"))
+    print(f"[INIT] starting live MaaS embodied solve (model={model_name}, task=stack_blocks, seed=0)", flush=True)
     # R0 stays strict; only the bounded-revision budget is widened (1 -> 2) so the
     # plan can actually converge under the panel's concrete feedback.
-    executor = EmbodiedExecutor(planner=planner, service=service,
-                                max_cells=args.max_cells, max_prechecks=args.max_prechecks,
-                                max_r0_revisions=args.max_r0_revisions,
-                                distill_on_success=True, rsi_reuse=False,
-                                distill_skill_name=skill_name, distill_provenance="live_maas_llm")
-    result = executor.solve(task, session_id="live-maas-1",
-                            task_family=args.task_family, seed=args.seed)
+    executor = EmbodiedExecutor(planner=planner, max_cells=16, max_prechecks=20, max_r0_revisions=2,
+                                distill_on_success=True, rsi_reuse=False, on_event=_log_event)
+    result = executor.solve(
+        "stack the red, yellow and blue blocks into a tower and home both arms",
+        session_id="live-maas-1", task_family="stack_blocks", seed=0,
+    )
     summary = {
         "status": result.status,
         "task_family": args.task_family,
@@ -141,8 +133,9 @@ def main() -> int:
         print("     head:", entry["reply_head"].replace("\n", " | ")[:300])
     out = ROOT / "var" / "astra" / "embodied_live"
     out.mkdir(parents=True, exist_ok=True)
-    (out / f"live_maas_{args.task_family}_seed{args.seed}.json").write_text(
-        json.dumps({"summary": summary, "events": result.events}, ensure_ascii=False, indent=2),
+    (out / "live_maas_stack.json").write_text(
+        json.dumps({"summary": summary, "events": result.events,
+                    "call_log": planner.call_log}, ensure_ascii=False, indent=2),
         encoding="utf-8")
     service.close()
     return 0

@@ -234,9 +234,22 @@ export class AgentHostFlow {
         const maxWorkUnits = safeInt(params["maxWorkUnits"], 1, MAX_WORK_UNITS);
         const maxReviews = safeInt(params["maxReviews"], 0, MAX_REVIEWS);
         const maxMethodLoads = safeInt(params["maxMethodLoads"], 0, MAX_METHOD_LOADS);
+        const isEmbodied = params["domain"] === "embodied";
         const maxRepairs = params["maxRepairs"] === undefined ? 0 : safeInt(params["maxRepairs"], 0, 3);
         const maxConsensus = params["maxConsensus"] === undefined ? 0 : safeInt(params["maxConsensus"], 0, 8);
-        const maxR0 = params["maxR0"] === undefined ? 0 : safeInt(params["maxR0"], 0, 1);
+        const maxR0 = params["maxR0"] === undefined ? 0 : safeInt(params["maxR0"], 0, isEmbodied ? 3 : 1);
+        const embodiedBudget = isEmbodied
+            ? {
+                ...(params["maxCells"] !== undefined ? { maxCells: safeInt(params["maxCells"], 1, 40) } : {}),
+                ...(params["maxPrechecks"] !== undefined ? { maxPrechecks: safeInt(params["maxPrechecks"], 0, 64) } : {}),
+            }
+            : undefined;
+        const taskFamily = isEmbodied && params["taskFamily"] !== undefined
+            ? boundedString(params["taskFamily"], 64)
+            : undefined;
+        const seed = isEmbodied && params["seed"] !== undefined
+            ? safeInt(params["seed"], 0, 1_000_000)
+            : undefined;
         const remainingMs = safeInt(params["remainingMs"], 1, MAX_REMAINING_MS);
         if (params["profileId"] !== PROFILE_ID) {
             fail(ERROR_CODES.FIELD_VALUE);
@@ -290,7 +303,10 @@ export class AgentHostFlow {
             maxR0,
             policy,
             deriveBudget,
-            domain: params["domain"] === "embodied" ? "embodied" : "math",
+            domain: isEmbodied ? "embodied" : "math",
+            ...(embodiedBudget ? { embodiedBudget } : {}),
+            ...(taskFamily !== undefined ? { taskFamily } : {}),
+            ...(seed !== undefined ? { seed } : {}),
         });
         this.sessionId = sessionId;
         this.io.tighten(remainingMs);
@@ -315,8 +331,10 @@ export class AgentHostFlow {
         }
         // v1.5 embodied: planner/reviewer text goes through model.generate; every
         // physical action goes through the embodied.* RPCs owned by the Python Host.
+        const scopeId = p4Hash(`embodied-scope:${sessionId}`);
         const ports = {
             generate: async ({ role, prompt, context }) => {
+                this.embodiedModelCalls += 1;
                 const messages = [
                     { role: "system", content: prompt },
                     { role: "user", content: JSON.stringify(context) },
@@ -325,14 +343,14 @@ export class AgentHostFlow {
                 const request = {
                     sessionId: this.sessionId ?? "",
                     problemHash: p4Hash(problem),
-                    requestId: `model-${this.embodiedCalls + 1}`,
+                    requestId: `model-${this.embodiedModelCalls}`,
                     phase: role === "executor" ? "WORK" : "R0",
                     taskId: "embodied-task",
-                    scopeId: "embodied-scope",
+                    scopeId,
                     messages,
                     contextHash: p4Hash(contextText),
-                    contextBytes: contextText.length,
-                    remainingMs: this.io.remainingMs(),
+                    contextBytes: Buffer.byteLength(contextText, "utf8"),
+                    remainingMs: Math.max(1, this.io.remainingMs()),
                     maxTokens: 8192,
                 };
                 const receipt = await this.callModel(request);
@@ -348,7 +366,10 @@ export class AgentHostFlow {
         try {
             result = await runEmbodiedAgentLoop(problem, sessionId, {
                 budget: options.embodiedBudget ?? {},
+                maxR0Revisions: options.maxR0 > 0 ? options.maxR0 : 1,
                 distillOnSuccess: true,
+                ...(options.taskFamily !== undefined ? { taskFamily: options.taskFamily } : {}),
+                ...(options.seed !== undefined ? { seed: options.seed } : {}),
             }, ports);
         }
         catch (error) {
@@ -356,22 +377,50 @@ export class AgentHostFlow {
             return;
         }
         this.phase = "DONE";
+        const sessionLogRows = result.sessionLog.events().map((event) => ({
+            seq: event.seq,
+            kind: event.kind,
+            data: event.data,
+        }));
+        const solved = result.status === "SOLVED";
         this.io.send({
             jsonrpc: "2.0",
             id,
             result: {
                 protocolVersion: this.manifest.protocolVersion,
                 sessionId,
-                engine: "ts",
-                mode: "TS_PREVIEW",
-                runStatus: result.status,
-                strictAcceptance: result.strictAcceptance,
-                openObligations: result.openObligations,
-                cells: result.cells,
-                prechecks: result.prechecks,
-                r0Revisions: result.r0Revisions,
-                outcomeUnknown: result.outcomeUnknown,
-                events: result.sessionLog.events(),
+                summary: {
+                    mode: "TS_PREVIEW",
+                    targetEnvironment: "TARGET_UNVERIFIED",
+                    sessionId,
+                    status: solved ? "candidate" : "unsolved",
+                    finalResponse: solved ? "SOLVED" : "Unsolved.",
+                    candidateVerified: false,
+                    strictAcceptance: "NOT_PERFORMED",
+                    policy: options.policy,
+                    reason: solved ? "BEST_EFFORT_CANDIDATE" : "NO_CANDIDATE",
+                    modelCalls: this.embodiedModelCalls,
+                    effectCalls: 0,
+                    workUnits: result.cells,
+                    reviewCalls: 0,
+                    repairCalls: 0,
+                    stopReason: result.outcomeUnknown ? "UNKNOWN" : "COMPLETE",
+                    catalogCalls: 0,
+                    methodLoads: 0,
+                    unresolvedObligations: [...result.openObligations],
+                },
+                candidateRequestId: null,
+                trace: [],
+                sessionLog: sessionLogRows,
+                embodiedResult: {
+                    runStatus: result.status,
+                    strictAcceptance: result.strictAcceptance,
+                    openObligations: [...result.openObligations],
+                    cells: result.cells,
+                    prechecks: result.prechecks,
+                    r0Revisions: result.r0Revisions,
+                    outcomeUnknown: result.outcomeUnknown,
+                },
             },
         }, "session.solve");
     }
@@ -597,6 +646,7 @@ export class AgentHostFlow {
         });
     }
     embodiedCalls = 0;
+    embodiedModelCalls = 0;
     callEmbodied(method, params) {
         if (this.pending !== null) {
             return Promise.reject(new Error(ERROR_CODES.FIELD_VALUE));
@@ -606,6 +656,11 @@ export class AgentHostFlow {
         }
         const id = `node-embodied-${this.embodiedCalls + 1}`;
         this.embodiedCalls += 1;
+        const cleanParams = {};
+        for (const [k, v] of Object.entries(params)) {
+            if (v !== undefined)
+                cleanParams[k] = v;
+        }
         return new Promise((resolve, reject) => {
             this.pending = { id, method: method, resolve: resolve, reject };
             try {
@@ -614,7 +669,7 @@ export class AgentHostFlow {
                     params: {
                         protocolVersion: this.manifest.protocolVersion,
                         sessionId: this.sessionId,
-                        ...params,
+                        ...cleanParams,
                     },
                 }, method);
             }
@@ -629,7 +684,7 @@ export class AgentHostFlow {
         this.pending = null;
         const remainingMs = safeInt(result["remainingMs"], 0, MAX_REMAINING_MS);
         this.io.tighten(remainingMs);
-        pending.resolve(result);
+        pending.resolve(result["result"]);
     }
     settleMathAsset(pending, result) {
         agentHostPayload(this.manifest, "math_asset.execute", "result", result, this.sessionId ?? undefined);
