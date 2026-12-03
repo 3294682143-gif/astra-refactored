@@ -1,0 +1,36 @@
+{
+  "skill_name": "stack_blocks_maas_live_rsi",
+  "task_family": "stack_blocks",
+  "admitted": true,
+  "skill_sha256": "33edfdaf9f2f16c5d3f83ab84eef031a532f15f125a1079cfb97d8f872b6ff79",
+  "audit_flags": [
+    "probe:getattr",
+    "probe:dir"
+  ],
+  "provenance": "live_maas_llm",
+  "backend_tier": "tier1_cpu",
+  "seed_regression": {
+    "pass": 3,
+    "total": 3,
+    "details": [
+      {
+        "seed": 101,
+        "solved": true,
+        "collided": false,
+        "exception": null
+      },
+      {
+        "seed": 202,
+        "solved": true,
+        "collided": false,
+        "exception": null
+      },
+      {
+        "seed": 303,
+        "solved": true,
+        "collided": false,
+        "exception": null
+      }
+    ]
+  }
+}

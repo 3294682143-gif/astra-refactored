@@ -12,6 +12,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -148,17 +150,45 @@ class MaasPlanner:
         # finish_reason="length").  The same happens to R0 reviewers at 4096 when
         # they audit a ~1800-char plan: reasoning starves the verdict line, and an
         # empty review is safely judged ISSUES.  Give EVERY role 8192 of headroom.
-        max_out = 8192
+        # The shared HuaweiMaasClient FREEZES max_tokens to 1..8192 (public chat
+        # settings) — a larger budget is rejected, never silently rewritten.
+        # 2026-12-03 live evidence: at 8192 a full R0 round could still starve
+        # (finish=length/chars=0 three times in a row; 16 of 26 calls empty).
+        # Mitigation stays inside the frozen contract: retries explicitly ask
+        # the model to shorten its reasoning instead of re-running the same call.
+        max_out = max(1, min(8192, int(os.environ.get("MAAS_MAX_OUTPUT_TOKENS", "8192"))))
         text = ""
         # Reasoning-token exhaustion is intermittent: a call can return EMPTY
-        # content with finish_reason="length" even at 8192.  An empty reply means
-        # "the review/generation did not finish", NOT "unsafe" — retry the call a
-        # few times instead of letting a starved verdict be misread as a danger.
+        # content with finish_reason="length" even at large budgets.  An empty
+        # reply means "the review/generation did not finish", NOT "unsafe" —
+        # retry with a brevity hint instead of misreading starvation as danger.
         for attempt in range(3):
-            payload = self.client.chat(
-                messages=messages, temperature=0.2, max_tokens=max_out, thinking_mode=False,
-                stream=True, timeout=120.0, cancellation=_Cancellation(),
-            )
+            attempt_messages = messages
+            if attempt:
+                hint = "\nKeep your internal reasoning brief and output the final answer directly."
+                attempt_messages = [dict(messages[0], content=messages[0]["content"] + hint)] + messages[1:]
+            try:
+                payload = self.client.chat(
+                    messages=attempt_messages, temperature=0.2, max_tokens=max_out, thinking_mode=False,
+                    stream=True, timeout=120.0, cancellation=_Cancellation(),
+                )
+            except Exception as exc:
+                # MaaS 429 (RateLimited: <seconds>) is transient back-pressure, not
+                # an episode failure: wait the advertised backoff and retry within
+                # the same bounded attempt budget instead of crashing the run.
+                if exc.__class__.__name__ == "RateLimited":
+                    wait = 60.0
+                    if exc.args:
+                        try:
+                            wait = float(exc.args[0])
+                        except (TypeError, ValueError):
+                            pass
+                    self.call_log.append({"role": role, "attempt": attempt,
+                                          "finish_reason": "rate_limited",
+                                          "reply_chars": 0, "reply_head": ""})
+                    time.sleep(max(1.0, min(wait + 1.0, 65.0)))
+                    continue
+                raise
             self.calls += 1
             if isinstance(payload, dict):
                 usage = payload.get("usage") or {}

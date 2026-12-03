@@ -217,6 +217,9 @@ def build_scene_xml(task_family: str = "stack_blocks", objects_spec=(),
     parts = [
         '<mujoco model="zygos_arx5_dual_arm">',
         '<compiler angle="radian" coordinate="local"/>',
+        # Offscreen framebuffer must cover the 1280x720 native recording canvas;
+        # MuJoCo's 640x480 default fails session creation when record_video=True.
+        '<visual><global offwidth="1280" offheight="720"/></visual>',
         '<option timestep="0.002" gravity="0 0 -9.81" integrator="implicit"/>',
         '<default><joint damping="0.4" armature="0.1"/>'
         '<geom condim="3" friction="0.9 0.01 0.002" solref="0.006 1"/></default>',

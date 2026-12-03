@@ -1,0 +1,33 @@
+{
+  "skill_name": "stack_blocks_mujoco_scripted_rsi",
+  "task_family": "stack_blocks",
+  "admitted": true,
+  "skill_sha256": "0d3241f8ad4e06ae716e184bcf5bc7961b8c8662aa4c029328e56c82c6268057",
+  "audit_flags": [],
+  "provenance": "scripted_baseline",
+  "backend_tier": "tier2_mujoco",
+  "seed_regression": {
+    "pass": 2,
+    "total": 3,
+    "details": [
+      {
+        "seed": 101,
+        "solved": true,
+        "collided": false,
+        "exception": null
+      },
+      {
+        "seed": 202,
+        "solved": false,
+        "collided": false,
+        "exception": "AssertionError: blue block"
+      },
+      {
+        "seed": 303,
+        "solved": true,
+        "collided": false,
+        "exception": null
+      }
+    ]
+  }
+}

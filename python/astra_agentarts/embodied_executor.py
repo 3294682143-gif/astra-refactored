@@ -126,7 +126,22 @@ EXECUTOR_PROMPT = (
     '{"action":"precheck","arm":..,"target_xyz":[x,y,z],"pitch":45} | '
     '{"action":"cell","code":"<python using robo>"} | {"action":"verify"} | '
     '{"action":"finish","status":"success"} | {"action":"unsolved"}. '
+    "Output ONE compact JSON object only — no markdown fences, no prose — and keep "
+    "each cell's code under 1200 characters (split long tasks across multiple cells; "
+    "an over-long reply is truncated and cannot be parsed). "
+    "set_gripper takes arm='left'|'right' only; home takes 'left'|'right'|'both'. "
+    "Real-physics grasp/place routine: open the gripper before approaching; approach "
+    "via a waypoint 10 cm above the target; for placement hover 3 cm above the target "
+    "then open to release (gravity completes the drop); after release retreat "
+    "vertically 10 cm before any lateral motion; if a line path fails or stalls, "
+    "retry with path='direct'. "
     "Use pitch=45 for grasp/place/transit. Never claim success without verify. "
+    "If the latest verify result in observations/last_verify has solved=true and "
+    "open_obligations=[] (no unsolved obligations), DO NOT call verify again — "
+    'immediately output {"action":"finish","status":"success"}. '
+    "If two consecutive verify calls still return open obligations, inspect "
+    "open_obligations and issue a repair cell or precheck that changes a physical "
+    "variable instead of repeating verify. "
     "A repair must include repair:{witness, changedVariables:[...]} and change "
     "at least one physical variable; repeating failed parameters is rejected."
 )
@@ -146,14 +161,33 @@ class ExecutorResult:
     rsi_reused: str | None = None  # frozen skill name when zero-planner reuse fired
     images_returned: int = 0       # on-demand vs full-return vision accounting
     arms_homed: bool | None = None
+    backend_tier: str | None = None  # measured physics tier: tier1_cpu / tier2_mujoco
 
 
 def _parse_action(text: str) -> dict | None:
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
+    """Tolerant action parsing for real VLM output (never executes on failure).
+
+    DeepSeek-style replies may pretty-print JSON with literal newlines inside
+    the ``code`` string or wrap the object in markdown fences / trailing prose.
+    ``strict=False`` accepts literal control characters inside strings, and a
+    raw_decode fallback reads the first balanced JSON object only.  Anything
+    unparseable still returns None -> fail-closed SANDBOX_POLICY_VIOLATION.
+    """
+    if not text:
         return None
+    start = text.find("{")
+    if start < 0:
+        return None
+    end = text.rfind("}")
+    if end > start:
+        try:
+            parsed = json.loads(text[start:end + 1], strict=False)
+            if isinstance(parsed, dict) and "action" in parsed:
+                return parsed
+        except json.JSONDecodeError:
+            pass
     try:
-        parsed = json.loads(text[start:end + 1])
+        parsed, _ = json.JSONDecoder(strict=False).raw_decode(text[start:].lstrip())
     except json.JSONDecodeError:
         return None
     return parsed if isinstance(parsed, dict) and "action" in parsed else None
@@ -205,7 +239,8 @@ class EmbodiedExecutor:
                  max_cells: int = 24, max_prechecks: int = 32, max_r0_revisions: int = 1,
                  distill_on_success: bool = False, r0_enabled: bool = True,
                  dag_verify_enabled: bool = True, rsi_reuse: bool = False,
-                 on_event=None):
+                 on_event=None, distill_skill_name: str | None = None,
+                 distill_provenance: str = "scripted_baseline"):
         self.service = service or ZygosEmbodiedMcpService()
         self.planner = planner
         self.max_cells = max(1, min(40, max_cells))
@@ -216,6 +251,10 @@ class EmbodiedExecutor:
         self.dag_verify_enabled = dag_verify_enabled
         self.rsi_reuse = rsi_reuse
         self.on_event = on_event
+        # Live MaaS runs distill under their own skill name so the repository
+        # baseline skill ({task_family}_rsi) is never overwritten by an experiment.
+        self.distill_skill_name = distill_skill_name
+        self.distill_provenance = distill_provenance
 
     def _try_rsi_reuse(self, task_family: str, session: str, seed: int, task: str,
                        events: list[dict]) -> ExecutorResult | None:
@@ -225,12 +264,26 @@ class EmbodiedExecutor:
         verdict; a failed reuse honestly falls back to the planning loop.
         """
         from python.astra_embodied import rsi_distiller
+        from python.astra_embodied.backend_factory import (
+            BACKEND_TIERS, mujoco_available, resolve_backend_kind,
+        )
 
         if not rsi_distiller.SKILLS_DIR.is_dir():
             return None
+        # Cross-tier reuse is refused: a Tier-1-certified skill must not claim
+        # Tier-2 physics (and vice versa).  Cards carry backend_tier; legacy
+        # cards without the field are treated as tier1_cpu.
+        kind = resolve_backend_kind(getattr(self.service, "backend_kind", None))
+        if kind == "auto":
+            kind = "mujoco" if mujoco_available() else "cpu"
+        expected_tier = BACKEND_TIERS[kind]
         for card in sorted(rsi_distiller.SKILLS_DIR.glob("*.json")):
             meta = json.loads(card.read_text(encoding="utf-8"))
             if meta.get("task_family") != task_family or not meta.get("admitted"):
+                continue
+            if meta.get("backend_tier", "tier1_cpu") != expected_tier:
+                events.append({"kind": "RSI_REUSE_SKIPPED", "skill": meta["skill_name"],
+                               "reason": f"backend_tier != {expected_tier}"})
                 continue
             skill_code = (rsi_distiller.SKILLS_DIR / f"{meta['skill_name']}.py").read_text(encoding="utf-8")
             # Reuse runs in its OWN session: a failed reuse must not mutate the
@@ -245,10 +298,16 @@ class EmbodiedExecutor:
             solved = not open_obligations and verification.get("judge", {}).get("solved") is True
             events.append({"kind": "RSI_REUSE", "skill": meta["skill_name"], "solved": solved})
             if solved:
-                return ExecutorResult("SOLVED", [], 1, 0, 0, False, events, [], None,
-                                      rsi_reused=meta["skill_name"])
-            # Honest fallback: the reused skill did not close the scene.
-            return None
+                reused_result = ExecutorResult("SOLVED", [], 1, 0, 0, False, events, [], None,
+                                               rsi_reused=meta["skill_name"])
+                reuse = self.service.sessions.get(reuse_session)
+                if reuse is not None:
+                    reused_result.backend_tier = getattr(reuse.backend, "backend_tier", None)
+                return reused_result
+            # Honest fallback: this reused skill did not close the scene, so try
+            # the NEXT certified candidate (independent reuse sessions); planning
+            # fallback only happens after every same-tier candidate failed.
+            continue
         return None
 
     def solve(self, task: str, *, session_id: str = "run-1", task_family: str = "stack_blocks",
@@ -340,19 +399,47 @@ class EmbodiedExecutor:
         locked = False
         max_turns = self.max_cells + self.max_prechecks + 12
         turns = 0
+        consecutive_verifies = 0
+        parse_failures = 0
         while final_status is None and cells <= self.max_cells and turns < max_turns:
             turns += 1
+            # Read-only verify digest: lets the model see solved/open obligations
+            # and its own verify-spin count so it can converge to finish (R-4:
+            # the model itself still decides; the host never auto-finishes).
+            last_verify = (
+                {
+                    "solved": bool(verification.get("judge", {}).get("solved")),
+                    "open_obligations": verification.get("open_obligations", []),
+                    "consecutive_verifies": consecutive_verifies,
+                }
+                if isinstance(verification, dict)
+                else None
+            )
             proposal = self.planner.generate(
                 role="executor",
                 prompt=EXECUTOR_PROMPT + "\n\nrobo API:\n" + _ROBO_API_REFERENCE + "\n\n" + _layout_hint(task_family),
                 context={"task": task, "session_id": session_id, "cells": cells,
                          "prechecks": prechecks, "plan": plan_text,
-                         "initial_scene": initial_scene, "observations": observations[-4:]},
+                         "initial_scene": initial_scene, "observations": observations[-4:],
+                         "last_verify": last_verify},
             )
             action = _parse_action(proposal)
             if action is None:
-                defects.append("SANDBOX_POLICY_VIOLATION")
-                break
+                # Real VLMs occasionally emit truncated/unparseable JSON: feed the
+                # failure back for a bounded retry instead of aborting the whole
+                # episode on one malformed turn. Still fail-closed after 3 strikes.
+                parse_failures += 1
+                event("ACTION_PARSE_FAILED", {"head": (proposal or "")[:400],
+                                              "attempt": parse_failures})
+                observations.append({
+                    "error": "unparseable_action",
+                    "hint": "Your previous reply could not be parsed. Output ONE compact "
+                            "JSON action only (no fences/prose); keep cell code under 1200 chars.",
+                })
+                if parse_failures >= 3:
+                    defects.append("SANDBOX_POLICY_VIOLATION")
+                    break
+                continue
             repair = action.get("repair")
             if repair is not None:
                 admitted, reason = validate_monotonic_repair(repair, has_witness_defect=bool(defects))
@@ -396,6 +483,7 @@ class EmbodiedExecutor:
                     "task_family": task_family, "seed": seed,
                 })
                 cells += 1
+                consecutive_verifies = 0
                 observations.append(outcome)
                 cell_images = outcome.get("images", []) or []
                 result.images_returned += len(cell_images)
@@ -422,6 +510,7 @@ class EmbodiedExecutor:
                 continue
             if kind == "verify":
                 verification = self.service.call("embodied_verify_scene", {"session_id": session_id})
+                consecutive_verifies += 1
                 observations.append(verification)
                 event("VERIFY_SCENE", {
                     "solved": verification.get("judge", {}).get("solved") if isinstance(verification, dict) else None,
@@ -458,7 +547,8 @@ class EmbodiedExecutor:
         if status == "SOLVED" and self.distill_on_success:
             distill = self.service.call("embodied_distill_skill", {
                 "session_id": session_id, "task_family": task_family,
-                "skill_name": f"{task_family}_rsi",
+                "skill_name": self.distill_skill_name or f"{task_family}_rsi",
+                "provenance": self.distill_provenance,
             })
             event("RSI_DISTILL", {"admitted": distill.get("admitted")})
         event("FINAL", {"status": status, "open_obligations": open_obligations})
@@ -469,6 +559,9 @@ class EmbodiedExecutor:
         result.r0_revisions = r0_revisions
         result.outcome_unknown = outcome_unknown
         result.distill = distill
+        session = self.service.sessions.get(session_id)
+        if session is not None:
+            result.backend_tier = getattr(session.backend, "backend_tier", None)
         return result
 
 
