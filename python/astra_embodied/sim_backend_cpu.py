@@ -248,6 +248,9 @@ class CpuTabletopDualArmBackend:
     def cancel(self) -> None:
         self._cancelled = True
 
+    def close(self) -> None:
+        """Tier-1 holds no GL/renderer resources; close is a no-op (protocol parity)."""
+
     # -- primitives ------------------------------------------------------------
 
     def _move_to(self, d: dict):

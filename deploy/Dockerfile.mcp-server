@@ -1,0 +1,37 @@
+# Zygos-Embodied MCP/cockpit image (Tier-1 default; optional Tier-2 MuJoCo).
+#
+# The default build stays lightweight (zero GPU, zero heavy physics dependency)
+# and fail-closed: explicitly requesting backend=mujoco without the package
+# raises BackendUnavailableError instead of silently downgrading.
+#
+# Tier-2 (real rigid-body physics + native offscreen PBR rendering on CPU):
+#   docker build -f deploy/Dockerfile.mcp-server --build-arg INSTALL_MUJOCO=1 ..
+#   docker run -e ASTRA_EMBODIED_BACKEND=mujoco -e MUJOCO_GL=osmesa ...
+FROM python:3.10-slim-bookworm
+
+WORKDIR /app
+COPY . /app
+
+# Headless GL + video encoding for the Tier-2 native renderer (CPU only).
+# libosmesa6 provides the OSMesa context used when MUJOCO_GL=osmesa.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libosmesa6 libgl1 libgl1-mesa-dri ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir -r requirements-web.txt \
+    -i https://repo.huaweicloud.com/repository/pypi/simple --trusted-host repo.huaweicloud.com
+
+# Opt-in Tier-2 physics package (default 0 keeps the image Tier-1 only).
+ARG INSTALL_MUJOCO=0
+RUN if [ "$INSTALL_MUJOCO" = "1" ]; then \
+        pip install --no-cache-dir mujoco \
+        -i https://repo.huaweicloud.com/repository/pypi/simple --trusted-host repo.huaweicloud.com; \
+    fi
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    ASTRA_EMBODIED_BACKEND=cpu \
+    MUJOCO_GL=osmesa
+
+EXPOSE 8000
+CMD ["python", "run_demo.py", "--serve"]

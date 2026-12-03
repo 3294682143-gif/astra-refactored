@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import math
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -445,14 +446,46 @@ class MujocoTabletopDualArmBackend:
             return
         self._last_frame_t = float(self.data.time)
         width, height = self._record_size
-        renderer = self._renderer(width, height)
-        renderer.update_scene(self.data, camera="cam_demo_iso")
-        self._frames.append(np.array(renderer.render(), copy=True))
+        main = self._renderer(width, height)
+        main.update_scene(self.data, camera="cam_demo_iso")
+        main_rgb = np.array(main.render(), copy=True)
+        small = self._renderer(320, 240)
+        insets = []
+        for camera in ("cam_head", "cam_left_wrist"):
+            small.update_scene(self.data, camera=camera)
+            insets.append(np.array(small.render(), copy=True))
+        self._frames.append(self._compose_record_frame(main_rgb, insets))
+
+    def _compose_record_frame(self, main_rgb, insets) -> np.ndarray:
+        """1280x720 canvas: native 3D main view + two inset cameras + honest HUD."""
+        from PIL import Image, ImageDraw
+
+        width, height = self._record_size
+        canvas = Image.new("RGB", (width, height), (16, 18, 22))
+        canvas.paste(Image.fromarray(main_rgb).resize((960, 540)), (0, 0))
+        for index, inset in enumerate(insets[:2]):
+            canvas.paste(Image.fromarray(inset), (960, index * 240))
+        draw = ImageDraw.Draw(canvas)
+        hud = [
+            "Tier-2 MuJoCo Rigid Physics",
+            f"task={self.task_family}  sim_t={self.data.time:.2f}s  steps={self.steps}",
+            f"solved={self._judge(settle=False)['solved']}  holding={self.holding}",
+            "cam_demo_iso | cam_head | cam_left_wrist",
+        ]
+        for line, text in enumerate(hud):
+            draw.text((12, 552 + line * 20), text, fill=(225, 230, 235))
+        draw.text((968, 484), f"objects={len(self.objects)}", fill=(200, 205, 210))
+        draw.text((968, 504), f"backend_tier={getattr(self, 'backend_tier', 'tier2_mujoco')}",
+                  fill=(200, 205, 210))
+        return np.asarray(canvas)
 
     def export_video(self, path) -> Path:
         """Write the recorded cam_demo_iso stream to MP4 via an ffmpeg pipe."""
         if not self._frames:
             raise RuntimeError("no frames recorded (construct with record_video=True)")
+        if shutil.which("ffmpeg") is None:
+            raise RuntimeError("ffmpeg not found on PATH; install ffmpeg, or use "
+                               "scripts/render_embodied_video.py (honest GIF fallback)")
         width, height = self._record_size
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)

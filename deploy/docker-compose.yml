@@ -46,3 +46,24 @@ services:
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
     ports:
       - "8000:8000"
+
+  # Tier-2 MuJoCo 真物理驾驶舱（可选 profile，构建期安装 mujoco + OSMesa）：
+  #   docker compose -f deploy/docker-compose.yml --profile mujoco up --build
+  # 无头 CPU 离屏渲染用 MUJOCO_GL=osmesa；有独显的服务器可改 MUJOCO_GL=egl。
+  # ASTRA_EMBODIED_BACKEND 缺省 cpu（Tier-1 双保险），改 mujoco 即切真刚体物理；
+  # 显式 mujoco 但包缺失时服务 fail-closed（BackendUnavailableError），不静默降级。
+  replay-mujoco:
+    profiles: ["mujoco"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.mcp-server
+      args:
+        INSTALL_MUJOCO: "1"
+    working_dir: /app
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      ASTRA_EMBODIED_BACKEND: "mujoco"
+      MUJOCO_GL: "osmesa"
+    ports:
+      - "8001:8000"
