@@ -146,3 +146,90 @@ test("TS R0 fail-closed: a fully structured VERDICT: PASS still lets the loop pr
   const result = await runEmbodiedAgentLoop("stack the blocks", "r0-fc-pass", {}, ports);
   assert.equal(result.status, "SOLVED");
 });
+
+// -- Stage 1: lastVerify digest + verify -> finish convergence ----------------
+
+test("TS executor receives lastVerify with consecutiveVerifies and converges to finish", async () => {
+  const executorTurns: Array<{ prompt: string; context: any }> = [];
+  const script = [
+    JSON.stringify({ action: "cell", code: "robo.home('both')" }),
+    JSON.stringify({ action: "verify" }),
+    JSON.stringify({ action: "verify" }),
+    JSON.stringify({ action: "finish", status: "success" }),
+  ];
+  let verifyCalls = 0;
+  const ports: EmbodiedPorts = {
+    generate: ({ role, prompt, context }) => {
+      if (role === "executor") {
+        executorTurns.push({ prompt, context });
+        return { text: script.length > 1 ? script.shift()! : script[0]! };
+      }
+      return { text: "VERDICT: PASS" };
+    },
+    observe: () => ({}),
+    precheck: () => ({ reachable: true, collides: false, ok: true }),
+    executeCell: () => ({
+      stdout: "", stderr: "", exception: null, refused: null, sandbox_flags: [],
+      primitive_calls: 1, env_steps: 5, outcome: null, solved: true,
+    }),
+    verifyScene: () => {
+      verifyCalls += 1;
+      return {
+        results: EMBODIED_OBLIGATION.map((id) => ({ obligation_id: id, closed: true })),
+        open_obligations: [], judge: { solved: true },
+      } as any;
+    },
+    distillSkill: () => ({ admitted: true, skill_sha256: "ab".repeat(32) }) as any,
+  };
+  const result = await runEmbodiedAgentLoop("stack the blocks", "r0-last-verify", {}, ports);
+  assert.equal(result.status, "SOLVED");
+  // Two model-issued verifies + the finish-time authoritative re-check.
+  assert.equal(verifyCalls, 3);
+  // First executor turn: no verify yet -> null digest.
+  assert.equal(executorTurns[0]!.context.lastVerify, null);
+  // After the first verify: solved=true, no open obligations, spin count 1.
+  assert.deepEqual(executorTurns[2]!.context.lastVerify, {
+    solved: true, openObligations: [], consecutiveVerifies: 1,
+  });
+  // After the second verify the spin count is surfaced (2), and the prompt
+  // carries the convergence rule so the model stops verifying and finishes.
+  assert.equal(executorTurns[3]!.context.lastVerify.consecutiveVerifies, 2);
+  assert.match(executorTurns[3]!.prompt, /DO NOT call verify again/);
+  assert.match(executorTurns[3]!.prompt, /"action":"finish"/);
+});
+
+test("TS cell execution resets consecutiveVerifies (repair breaks the verify spin)", async () => {
+  const executorTurns: Array<{ prompt: string; context: any }> = [];
+  const script = [
+    JSON.stringify({ action: "verify" }),
+    JSON.stringify({ action: "cell", code: "robo.home('both')" }),
+    JSON.stringify({ action: "verify" }),
+    JSON.stringify({ action: "finish", status: "success" }),
+  ];
+  const ports: EmbodiedPorts = {
+    generate: ({ role, prompt, context }) => {
+      if (role === "executor") {
+        executorTurns.push({ prompt, context });
+        return { text: script.length > 1 ? script.shift()! : script[0]! };
+      }
+      return { text: "VERDICT: PASS" };
+    },
+    observe: () => ({}),
+    precheck: () => ({ reachable: true, collides: false, ok: true }),
+    executeCell: () => ({
+      stdout: "", stderr: "", exception: null, refused: null, sandbox_flags: [],
+      primitive_calls: 1, env_steps: 5, outcome: null, solved: true,
+    }),
+    verifyScene: () => ({
+      results: EMBODIED_OBLIGATION.map((id) => ({ obligation_id: id, closed: true })),
+      open_obligations: [], judge: { solved: true },
+    }) as any,
+    distillSkill: () => ({ admitted: true, skill_sha256: "ab".repeat(32) }) as any,
+  };
+  const result = await runEmbodiedAgentLoop("stack the blocks", "r0-verify-reset", {}, ports);
+  assert.equal(result.status, "SOLVED");
+  assert.equal(executorTurns[1]!.context.lastVerify.consecutiveVerifies, 1);
+  // The repair cell between the verifies resets the spin counter.
+  assert.equal(executorTurns[2]!.context.lastVerify.consecutiveVerifies, 0);
+  assert.equal(executorTurns[3]!.context.lastVerify.consecutiveVerifies, 1);
+});

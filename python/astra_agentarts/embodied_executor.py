@@ -116,6 +116,12 @@ EXECUTOR_PROMPT = (
     '{"action":"cell","code":"<python using robo>"} | {"action":"verify"} | '
     '{"action":"finish","status":"success"} | {"action":"unsolved"}. '
     "Use pitch=45 for grasp/place/transit. Never claim success without verify. "
+    "If the latest verify result in observations/last_verify has solved=true and "
+    "open_obligations=[] (no unsolved obligations), DO NOT call verify again — "
+    'immediately output {"action":"finish","status":"success"}. '
+    "If two consecutive verify calls still return open obligations, inspect "
+    "open_obligations and issue a repair cell or precheck that changes a physical "
+    "variable instead of repeating verify. "
     "A repair must include repair:{witness, changedVariables:[...]} and change "
     "at least one physical variable; repeating failed parameters is rejected."
 )
@@ -194,7 +200,9 @@ class EmbodiedExecutor:
     def __init__(self, service: ZygosEmbodiedMcpService | None = None, planner=None, *,
                  max_cells: int = 24, max_prechecks: int = 32, max_r0_revisions: int = 1,
                  distill_on_success: bool = False, r0_enabled: bool = True,
-                 dag_verify_enabled: bool = True, rsi_reuse: bool = False):
+                 dag_verify_enabled: bool = True, rsi_reuse: bool = False,
+                 distill_skill_name: str | None = None,
+                 distill_provenance: str = "scripted_baseline"):
         self.service = service or ZygosEmbodiedMcpService()
         self.planner = planner
         self.max_cells = max(1, min(40, max_cells))
@@ -204,6 +212,10 @@ class EmbodiedExecutor:
         self.r0_enabled = r0_enabled
         self.dag_verify_enabled = dag_verify_enabled
         self.rsi_reuse = rsi_reuse
+        # Live MaaS runs distill under their own skill name so the repository
+        # baseline skill ({task_family}_rsi) is never overwritten by an experiment.
+        self.distill_skill_name = distill_skill_name
+        self.distill_provenance = distill_provenance
 
     def _try_rsi_reuse(self, task_family: str, session: str, seed: int, task: str,
                        events: list[dict]) -> ExecutorResult | None:
@@ -300,12 +312,26 @@ class EmbodiedExecutor:
         final_status: str | None = None
         precheck_cache: dict[str, dict] = {}
         locked = False
+        consecutive_verifies = 0
         while final_status is None and cells <= self.max_cells:
+            # Read-only verify digest: lets the model see solved/open obligations
+            # and its own verify-spin count so it can converge to finish (R-4:
+            # the model itself still decides; the host never auto-finishes).
+            last_verify = (
+                {
+                    "solved": bool(verification.get("judge", {}).get("solved")),
+                    "open_obligations": verification.get("open_obligations", []),
+                    "consecutive_verifies": consecutive_verifies,
+                }
+                if isinstance(verification, dict)
+                else None
+            )
             proposal = self.planner.generate(
                 role="executor",
                 prompt=EXECUTOR_PROMPT + "\n\nrobo API:\n" + _ROBO_API_REFERENCE + "\n\n" + _layout_hint(task_family),
                 context={"task": task, "session_id": session_id, "cells": cells,
-                         "prechecks": prechecks, "observations": observations[-4:]},
+                         "prechecks": prechecks, "observations": observations[-4:],
+                         "last_verify": last_verify},
             )
             action = _parse_action(proposal)
             if action is None:
@@ -346,10 +372,12 @@ class EmbodiedExecutor:
                     "task_family": task_family, "seed": seed,
                 })
                 cells += 1
+                consecutive_verifies = 0
                 observations.append(outcome)
                 result.images_returned += len(outcome.get("images", []) or [])
                 event("PYTHON_CELL", {"cell": cells, "refused": outcome.get("refused"),
-                                      "outcome": outcome.get("outcome"), "env_steps": outcome.get("env_steps")})
+                                      "outcome": outcome.get("outcome"), "env_steps": outcome.get("env_steps"),
+                                      "backend_tier": outcome.get("backend_tier")})
                 event("MOTION_RECEIPT", {"cell": cells, "solved": outcome.get("solved")})
                 defects.extend(_closure_defects(outcome))
                 if outcome.get("outcome") == "OUTCOME_UNKNOWN":
@@ -359,6 +387,7 @@ class EmbodiedExecutor:
                 continue
             if kind == "verify":
                 verification = self.service.call("embodied_verify_scene", {"session_id": session_id})
+                consecutive_verifies += 1
                 observations.append(verification)
                 continue
             if kind == "finish":
@@ -386,7 +415,8 @@ class EmbodiedExecutor:
         if status == "SOLVED" and self.distill_on_success:
             distill = self.service.call("embodied_distill_skill", {
                 "session_id": session_id, "task_family": task_family,
-                "skill_name": f"{task_family}_rsi",
+                "skill_name": self.distill_skill_name or f"{task_family}_rsi",
+                "provenance": self.distill_provenance,
             })
             event("RSI_DISTILL", {"admitted": distill.get("admitted")})
         event("FINAL", {"status": status, "open_obligations": open_obligations})

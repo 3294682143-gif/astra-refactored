@@ -252,7 +252,8 @@ class ZygosEmbodiedMcpService:
     def _distill_skill(self, d: dict) -> dict:
         from .rsi_distiller import distill_from_session
 
-        return distill_from_session(self, d["session_id"], d["task_family"], d["skill_name"])
+        return distill_from_session(self, d["session_id"], d["task_family"], d["skill_name"],
+                                    provenance=d.get("provenance", "scripted_baseline"))
 
     def _math_asset(self, d: dict) -> dict:
         asset_id = d["asset_id"]

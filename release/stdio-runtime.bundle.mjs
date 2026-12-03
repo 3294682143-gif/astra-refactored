@@ -25095,6 +25095,7 @@ function routeEmbodiedKnowledge(contract) {
   });
 }
 var PLACEMENT_TOLERANCE_M = 0.015;
+var EMBODIED_VERIFY_FINISH_RULE = 'If the latest verify result in observations/last_verify has solved=true and open_obligations=[] (no unsolved obligations), DO NOT call verify again \u2014 immediately output {"action":"finish","status":"success"}. If two consecutive verify calls still return open obligations, inspect open_obligations and issue a repair cell or precheck that changes a physical variable instead of repeating verify.';
 function evaluateEmbodiedClosureDefects(packet, observations) {
   const defects = [];
   const add = (kind, detail, obligationId) => {
@@ -25220,14 +25221,22 @@ async function runEmbodiedAgentLoop(problem, sessionId, options, ports) {
   }
   let verification = null;
   let finalStatus = null;
+  let consecutiveVerifies = 0;
+  const lastVerifyView = () => verification ? {
+    solved: verification?.judge?.solved === true,
+    openObligations: openObligationsOf(verification),
+    consecutiveVerifies
+  } : null;
   const executorPrompt = (observations2) => `Task: ${problem}
 Obligations: ${EMBODIED_OBLIGATION.join(",")}
 Budget: cells ${cells}/${budget.maxCells}, prechecks ${prechecks}/${budget.maxPrechecks}
 Recent observations: ${JSON.stringify(observations2.slice(-4))}
-Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved", ...}. Repair attempts must carry repair:{witness, changedVariables[]}.`;
+Last verify: ${JSON.stringify(lastVerifyView())}
+Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved", ...}. ${EMBODIED_VERIFY_FINISH_RULE} Repair attempts must carry repair:{witness, changedVariables[]}.`;
   const observations = [];
   while (finalStatus === null && cells <= budget.maxCells) {
-    const proposal = await ports.generate({ role: "executor", prompt: executorPrompt(observations), context: { contract } });
+    const lastVerify = lastVerifyView();
+    const proposal = await ports.generate({ role: "executor", prompt: executorPrompt(observations), context: { contract, lastVerify } });
     const action = parseAction(proposal.text);
     if (action === null) {
       defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: "unparseable executor action" });
@@ -25266,6 +25275,7 @@ Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unso
       }
       const result = await ports.executeCell({ sessionId, code: action.code ?? "" });
       cells += 1;
+      consecutiveVerifies = 0;
       observations.push(result);
       sessionLog.append("PYTHON_CELL", {
         cellIndex: cells,
@@ -25285,6 +25295,7 @@ Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unso
     }
     if (action.action === "verify") {
       verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
+      consecutiveVerifies += 1;
       observations.push(verification);
       continue;
     }

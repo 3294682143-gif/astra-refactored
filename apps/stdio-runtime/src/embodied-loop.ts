@@ -19,6 +19,7 @@ import {
 } from "@astra/protocol";
 import { SessionLog } from "@astra/runtime-core";
 import {
+  EMBODIED_VERIFY_FINISH_RULE,
   EmbodiedDomainPlugin,
   evaluateEmbodiedClosureDefects,
   validateEmbodiedMonotonicRepair,
@@ -147,16 +148,28 @@ export async function runEmbodiedAgentLoop(
 
   let verification: any = null;
   let finalStatus: "SOLVED" | "WITHHELD" | null = null;
+  let consecutiveVerifies = 0;
+  // Read-only verify digest (mirrors the Python executor's last_verify): the
+  // model sees solved/open obligations and its own verify-spin count so it can
+  // converge to finish.  R-4: the model decides; the loop never auto-finishes.
+  const lastVerifyView = () => verification ? {
+    solved: verification?.judge?.solved === true,
+    openObligations: openObligationsOf(verification),
+    consecutiveVerifies,
+  } : null;
   const executorPrompt = (observations: unknown[]) =>
     `Task: ${problem}\nObligations: ${EMBODIED_OBLIGATION.join(",")}\n` +
     `Budget: cells ${cells}/${budget.maxCells}, prechecks ${prechecks}/${budget.maxPrechecks}\n` +
     `Recent observations: ${JSON.stringify(observations.slice(-4))}\n` +
+    `Last verify: ${JSON.stringify(lastVerifyView())}\n` +
     `Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved", ...}. ` +
+    `${EMBODIED_VERIFY_FINISH_RULE} ` +
     `Repair attempts must carry repair:{witness, changedVariables[]}.`;
 
   const observations: unknown[] = [];
   while (finalStatus === null && cells <= budget.maxCells) {
-    const proposal = await ports.generate({ role: "executor", prompt: executorPrompt(observations), context: { contract } });
+    const lastVerify = lastVerifyView();
+    const proposal = await ports.generate({ role: "executor", prompt: executorPrompt(observations), context: { contract, lastVerify } });
     const action = parseAction(proposal.text);
     if (action === null) {
       defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: "unparseable executor action" });
@@ -195,6 +208,7 @@ export async function runEmbodiedAgentLoop(
       }
       const result: any = await ports.executeCell({ sessionId, code: action.code ?? "" });
       cells += 1;
+      consecutiveVerifies = 0;
       observations.push(result);
       sessionLog.append("PYTHON_CELL", {
         cellIndex: cells, refused: result?.refused ?? null, envSteps: result?.env_steps ?? 0,
@@ -211,6 +225,7 @@ export async function runEmbodiedAgentLoop(
     }
     if (action.action === "verify") {
       verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
+      consecutiveVerifies += 1;
       observations.push(verification);
       continue;
     }

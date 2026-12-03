@@ -4,6 +4,8 @@
   "admitted": true,
   "skill_sha256": "fe4c17c8462e9b7dc558b4b9348e60313dc407d720de7f9dcb5a8cda36165145",
   "audit_flags": [],
+  "provenance": "scripted_baseline",
+  "backend_tier": "tier1_cpu",
   "seed_regression": {
     "pass": 3,
     "total": 3,
