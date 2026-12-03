@@ -15,6 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EMBODIED_OBLIGATION } from "@astra/protocol";
 import { parseR0Verdict, runEmbodiedAgentLoop, type EmbodiedPorts } from "../src/embodied-loop.js";
+import { buildEmbodiedR0RolePrompts } from "../src/plugins/embodied-plugin.js";
 
 // -- parseR0Verdict unit-level contract -------------------------------------
 
@@ -145,4 +146,52 @@ test("TS R0 fail-closed: a fully structured VERDICT: PASS still lets the loop pr
   };
   const result = await runEmbodiedAgentLoop("stack the blocks", "r0-fc-pass", {}, ports);
   assert.equal(result.status, "SOLVED");
+});
+
+test("TS R0 prompts include structured VERDICT contract and loop passes r0Feedback + accurate cacheHit", async () => {
+  const rolePrompts = buildEmbodiedR0RolePrompts();
+  for (const [role, spec] of Object.entries(rolePrompts)) {
+    assert.match(spec.prompt, /VERDICT: PASS/, role);
+    assert.match(spec.prompt, /VERDICT: ISSUES/, role);
+  }
+
+  const plannerContexts: any[] = [];
+  const executorQueue = [
+    JSON.stringify({ action: "precheck", arm: "left", target_xyz: [0.0, 0.05, 0.805], pitch: 45 }),
+    JSON.stringify({ action: "precheck", arm: "left", target_xyz: [0.0, 0.05, 0.805], pitch: 45 }),
+    JSON.stringify({ action: "finish" }),
+  ];
+  const ports: EmbodiedPorts = {
+    generate: ({ role, context }) => {
+      if (role === "planner") {
+        plannerContexts.push(context);
+        return { text: "plan using robo.locate and home('both')" };
+      }
+      if (role === "executor") {
+        return { text: executorQueue.shift() ?? JSON.stringify({ action: "finish" }) };
+      }
+      const rev = (context as any)?.revision ?? 0;
+      if (role === "SCENE_GROUNDING" && rev === 0) {
+        return { text: "VERDICT: ISSUES\nMissing re-locate before stacking." };
+      }
+      return { text: "VERDICT: PASS" };
+    },
+    observe: () => ({ scene_summary: [{ object_id: "red block" }] }),
+    precheck: () => ({ reachable: true, collides: false, ok: true }),
+    executeCell: () => ({ stdout: "", stderr: "", exception: null, refused: null, sandbox_flags: [], primitive_calls: 0, env_steps: 0, outcome: null, solved: false }),
+    verifyScene: () => ({
+      results: EMBODIED_OBLIGATION.map((id) => ({ obligation_id: id, closed: true })),
+      open_obligations: [], judge: { solved: true },
+    }) as any,
+    distillSkill: () => ({ admitted: true, skill_sha256: "cd".repeat(32) }) as any,
+  };
+  const result = await runEmbodiedAgentLoop("stack the blocks", "r0-feedback-cache", { taskFamily: "stack_blocks", seed: 0 }, ports);
+  assert.equal(result.status, "SOLVED");
+  assert.equal(result.r0Revisions, 1);
+  assert.equal(plannerContexts.length, 2);
+  assert.match(String(plannerContexts[1]?.r0Feedback?.SCENE_GROUNDING ?? ""), /Missing re-locate before stacking/);
+  const checks = result.sessionLog.events().filter((e: any) => e.kind === "KINEMATIC_CHECK") as any[];
+  assert.equal(checks.length, 2);
+  assert.equal(checks[0]?.data?.cacheHit, false);
+  assert.equal(checks[1]?.data?.cacheHit, true);
 });

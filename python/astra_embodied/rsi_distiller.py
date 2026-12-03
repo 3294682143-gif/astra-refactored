@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from .backend import Ledger
@@ -44,7 +45,12 @@ def synthesize_skill_code(cell_history: list[str]) -> str:
     return "def run(robo):\n" + "\n".join(body).rstrip() + "\n"
 
 
+_SAFE_SKILL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
 def distill_from_session(service, session_id: str, task_family: str, skill_name: str) -> dict:
+    if not isinstance(skill_name, str) or not _SAFE_SKILL_NAME.fullmatch(skill_name):
+        return {"admitted": False, "reason": "invalid skill_name"}
     session = service.session(session_id)
     if not session.cell_history:
         return {"admitted": False, "reason": "no verified cells to distill"}

@@ -55,7 +55,10 @@ def test_embodied_payload_is_routed_to_embodied_executor():
     assert formal_app._is_embodied_payload({"message": "stack", "task_family": "stack_blocks"}) is True
 
 
-def test_embodied_route_returns_governance_result_and_honesty_flags():
+def test_embodied_route_returns_governance_result_and_honesty_flags(tmp_path, monkeypatch):
+    from python.astra_embodied import rsi_distiller
+
+    monkeypatch.setattr(rsi_distiller, "SKILLS_DIR", tmp_path / "rsi_skills")
     planner = ScriptedPlanner([
         json.dumps({"action": "cell", "code": POLICY_SETUP}),
         json.dumps({"action": "cell", "code": "pick_place('red block', (0.0, 0.05, 0.785))"}),

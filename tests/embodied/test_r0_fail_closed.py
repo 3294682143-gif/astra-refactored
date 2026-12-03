@@ -39,3 +39,36 @@ def test_prefix_pollution_and_partial_first_line_rejected():
 def test_verdict_issues_drives_revision_path():
     assert _r0_verdict("VERDICT: ISSUES") == "ISSUES"
     assert _r0_verdict("VERDICT: ISSUES\n- 碰桌风险") == "ISSUES"
+
+
+def test_embodied_executor_feeds_r0_feedback_and_initial_scene_to_revision():
+    from python.astra_agentarts.embodied_executor import EmbodiedExecutor, _ROBO_API_REFERENCE
+
+    captured = []
+
+    class FeedbackCheckingPlanner:
+        def generate(self, *, role, prompt, context, image_refs=()):
+            captured.append((role, prompt, context))
+            rev = (context or {}).get("revision", 0)
+            if role == "SCENE_GROUNDING" and rev == 0:
+                return "VERDICT: ISSUES\nRe-locate red block before stacking yellow."
+            if role in ("SCENE_GROUNDING", "KINEMATIC_SAFETY", "SKILL_MCP_COVERAGE"):
+                return "VERDICT: PASS"
+            if role == "planner":
+                return "1. locate -> precheck -> grasp -> verify -> home"
+            return '{"action":"unsolved"}'
+
+    executor = EmbodiedExecutor(planner=FeedbackCheckingPlanner(), max_r0_revisions=1)
+    result = executor.solve("stack the blocks", session_id="py-r0-fb", task_family="stack_blocks", seed=0)
+    executor.service.close()
+
+    planner_calls = [item for item in captured if item[0] == "planner"]
+    assert len(planner_calls) == 2
+    init_ctx = planner_calls[0][2]
+    assert "initial_scene" in init_ctx and len(init_ctx["initial_scene"]) == 3
+    assert "layout_contract" in init_ctx
+
+    rev_prompt, rev_ctx = planner_calls[1][1], planner_calls[1][2]
+    assert "Re-locate red block before stacking yellow." in rev_ctx["r0_feedback"]["SCENE_GROUNDING"]
+    assert "robo.locate" in rev_prompt and _ROBO_API_REFERENCE.splitlines()[0] in rev_prompt
+    assert result.r0_revisions == 1

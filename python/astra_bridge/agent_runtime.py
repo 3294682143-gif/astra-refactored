@@ -616,6 +616,8 @@ class AgentRuntime:
         domain="math",
         max_cells=24,
         max_prechecks=32,
+        task_family="stack_blocks",
+        seed=0,
     ):
         if not _is_int(max_model_calls) or not 0 <= max_model_calls <= 256:
             raise ValueError("invalid max_model_calls")
@@ -631,7 +633,11 @@ class AgentRuntime:
             raise ValueError("invalid max_repairs")
         if not _is_int(max_consensus) or not 0 <= max_consensus <= 8:
             raise ValueError("invalid max_consensus")
-        if not _is_int(max_r0) or not 0 <= max_r0 <= 1:
+        if not isinstance(domain, str) or domain.strip().lower() not in ("math", "embodied"):
+            raise ValueError("invalid domain")
+        norm_domain = domain.strip().lower()
+        max_r0_cap = 3 if norm_domain == "embodied" else 1
+        if not _is_int(max_r0) or not 0 <= max_r0 <= max_r0_cap:
             raise ValueError("invalid max_r0")
         if not isinstance(derive_budget, bool):
             raise ValueError("invalid derive_budget")
@@ -650,15 +656,19 @@ class AgentRuntime:
         # must be validated at construction time and then forwarded through
         # options into the v1.5 initialize frame; the Host clamps them so a
         # model or client can never widen the authorised envelope.
-        if not isinstance(domain, str) or domain.strip().lower() not in ("math", "embodied"):
-            raise ValueError("invalid domain")
         if not _is_int(max_cells) or not 1 <= max_cells <= 40:
             raise ValueError("invalid max_cells")
         if not _is_int(max_prechecks) or not 0 <= max_prechecks <= 64:
             raise ValueError("invalid max_prechecks")
-        self.domain = domain.strip().lower()
+        if not isinstance(task_family, str) or not task_family.strip() or len(task_family.strip()) > 64:
+            raise ValueError("invalid task_family")
+        if not _is_int(seed) or not 0 <= seed <= 1_000_000:
+            raise ValueError("invalid seed")
+        self.domain = norm_domain
         self.max_cells = max_cells
         self.max_prechecks = max_prechecks
+        self.task_family = task_family.strip()
+        self.seed = seed
         self.max_model_calls = max_model_calls
         self.max_work_units = max_work_units
         self.max_effects = max_effects
@@ -751,6 +761,8 @@ class AgentRuntime:
                 "domain": self.domain,
                 "maxCells": self.max_cells,
                 "maxPrechecks": self.max_prechecks,
+                "taskFamily": self.task_family,
+                "seed": self.seed,
             }
             resume = None
             if resume_checkpoint is not None:
@@ -913,13 +925,6 @@ class AgentRuntime:
             "maxR0": options["maxR0"],
             "policy": options["policy"],
             "deriveBudget": options["deriveBudget"],
-            # P1 third-round: Host-side clamp on the embodied budget.  Even if
-            # a future code path bypasses the AgentRuntime constructor
-            # validation, the Host will refuse to forward an out-of-range
-            # budget to Node, so the authorised envelope cannot be widened by
-            # a model, a client, or a resume payload.
-            "maxCells": min(max(1, int(options.get("maxCells", 24))), 40),
-            "maxPrechecks": min(max(0, int(options.get("maxPrechecks", 32))), 64),
             # G7/PR7 Slice 7d: always present; None on the default path.
             "resumeSessionLog": None,
             "resumeContractVersion": None,
@@ -936,6 +941,11 @@ class AgentRuntime:
             observer=self.observer,
             node_version=self.node_version,
             model_endpoint=self.model_endpoint,
+            domain=domain,
+            max_cells=min(max(1, int(options.get("maxCells", 24))), 40),
+            max_prechecks=min(max(0, int(options.get("maxPrechecks", 32))), 64),
+            task_family=str(options.get("taskFamily", "stack_blocks")),
+            seed=int(options.get("seed", 0)),
         )
         proc = None
         reaped = False
@@ -988,12 +998,11 @@ class AgentRuntime:
             # with `EXTRA_FIELD @ spawn`.  v1.4 keeps byte-identical init.
             if manifest["protocolVersion"] == AGENT_HOST_V15_EMBODIED_VERSION:
                 init["domain"] = domain
-                # P1 third-round: forward the validated embodied budget caps
-                # so the Node EmbodiedBudgetPolicy enforces them.  The Host
-                # re-clamps on receipt so a model or client cannot widen the
-                # envelope the supervisor authorised.
-                init["maxCells"] = options["maxCells"]
-                init["maxPrechecks"] = options["maxPrechecks"]
+                init["maxCells"] = host.max_cells
+                init["maxPrechecks"] = host.max_prechecks
+                init["taskFamily"] = host.task_family
+                init["seed"] = host.seed
+                init["maxR0"] = host.max_r0
             solve = {
                 **common,
                 "problem": problem,
@@ -1007,13 +1016,16 @@ class AgentRuntime:
             payload(manifest, "runtime.initialize", "params", init, session_id)
             payload(manifest, "session.solve", "params", solve, session_id)
             payload(manifest, "session.stop", "params", stop, session_id)
+            child_env = _child_env()
+            if manifest["protocolVersion"] == AGENT_HOST_V15_EMBODIED_VERSION:
+                child_env["ASTRA_DOMAIN"] = "embodied"
             try:
                 proc = subprocess.Popen(
                     [options["node"], str(script), "--agent-loop"],
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
-                    env=_child_env(),
+                    env=child_env,
                     bufsize=0,
                     # Windows: 防止解题时弹出 Node 控制台黑窗口
                     creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),
@@ -1081,6 +1093,11 @@ class AgentRuntime:
         except Exception as exc:  # noqa: BLE001 - fixed code only, no traceback
             error_code = _unexpected_code(exc)
         finally:
+            if getattr(host, "_embodied_bridge", None) is not None:
+                try:
+                    host._embodied_bridge.close()
+                except Exception:  # noqa: BLE001
+                    pass
             try:
                 host.selector.close()
             except OSError:
@@ -1193,6 +1210,40 @@ class AgentRuntime:
                 stage, child_exit, getattr(host, "stderr_code", None),
                 diagnostics={"host": host, "result": result},
             )
+        embodied_res = result.get("embodiedResult") if isinstance(result, dict) else None
+        if isinstance(embodied_res, dict):
+            session_log_rows = result.get("sessionLog")
+            self.last_session_log = copy.deepcopy(session_log_rows) if isinstance(session_log_rows, list) else None
+            self.last_history = copy.deepcopy(host.history)
+            self.last_problem_hash = host.problem_hash
+            run_status = str(embodied_res.get("runStatus", "WITHHELD"))
+            strict_acc = "PERFORMED" if run_status == "SOLVED" else "NOT_PERFORMED"
+            metrics["logical_model_calls"] = host.model_requests
+            metrics["work_units"] = int(embodied_res.get("cells", 0))
+            return {
+                "engine": "ts",
+                "domain": "embodied",
+                "status": "solved" if run_status == "SOLVED" else "unsolved",
+                "runStatus": run_status,
+                "final_response": run_status,
+                "candidate_verified": False,
+                "strictAcceptance": strict_acc,
+                "openObligations": list(embodied_res.get("openObligations", [])),
+                "cells": int(embodied_res.get("cells", 0)),
+                "prechecks": int(embodied_res.get("prechecks", 0)),
+                "r0Revisions": int(embodied_res.get("r0Revisions", 0)),
+                "outcomeUnknown": bool(embodied_res.get("outcomeUnknown", False)),
+                "events": copy.deepcopy(session_log_rows) if isinstance(session_log_rows, list) else [],
+                "embodiedResult": copy.deepcopy(embodied_res),
+                "mode": "TS_PREVIEW",
+                "targetEnvironment": "TARGET_UNVERIFIED",
+                "carrier": self.mode,
+                "sessionId": host.session_id,
+                "metrics": metrics,
+                "finishReason": finish,
+                "childReaped": reaped,
+                "elapsedMs": max(0, int((time.monotonic() - started) * 1000)),
+            }
         summary = result["summary"]
         final_response = summary["finalResponse"]
         if not isinstance(final_response, str) or not final_response:

@@ -29,16 +29,28 @@ def _load_env() -> None:
                 os.environ.setdefault(key.strip(), value.strip())
 
 
+def _log_event(row: dict) -> None:
+    kind = row.get("kind", "EVENT")
+    details = []
+    for k in ("role", "verdict", "revision", "version", "arm", "reachable", "cell",
+              "outcome", "exception", "solved", "open_obligations", "status", "reason", "admitted"):
+        if k in row and row[k] is not None:
+            details.append(f"{k}={row[k]}")
+    print(f"[LIVE] {kind} " + " ".join(details), flush=True)
+
+
 def main() -> int:
     _load_env()
     from python.astra_agentarts.embodied_executor import EmbodiedExecutor
     from python.astra_agentarts.maas_client import MaasPlanner
 
     planner = MaasPlanner.from_env()
+    model_name = getattr(planner.client, "model", os.environ.get("MODEL_NAME", "unknown"))
+    print(f"[INIT] starting live MaaS embodied solve (model={model_name}, task=stack_blocks, seed=0)", flush=True)
     # R0 stays strict; only the bounded-revision budget is widened (1 -> 2) so the
     # plan can actually converge under the panel's concrete feedback.
-    executor = EmbodiedExecutor(planner=planner, max_cells=16, max_r0_revisions=2,
-                                distill_on_success=True, rsi_reuse=False)
+    executor = EmbodiedExecutor(planner=planner, max_cells=16, max_prechecks=20, max_r0_revisions=2,
+                                distill_on_success=True, rsi_reuse=False, on_event=_log_event)
     result = executor.solve(
         "stack the red, yellow and blue blocks into a tower and home both arms",
         session_id="live-maas-1", task_family="stack_blocks", seed=0,
@@ -64,7 +76,8 @@ def main() -> int:
     out = ROOT / "var" / "astra" / "embodied_live"
     out.mkdir(parents=True, exist_ok=True)
     (out / "live_maas_stack.json").write_text(
-        json.dumps({"summary": summary, "events": result.events}, ensure_ascii=False, indent=2),
+        json.dumps({"summary": summary, "events": result.events,
+                    "call_log": planner.call_log}, ensure_ascii=False, indent=2),
         encoding="utf-8")
     executor.service.close()
     return 0

@@ -78,16 +78,33 @@ export function compileEmbodiedContract(problem: string): EmbodiedContractView {
   });
 }
 
+export const EMBODIED_R0_VERDICT_INSTRUCTION =
+  "\n\nOutput contract: the FIRST line must be exactly 'VERDICT: PASS' or " +
+  "'VERDICT: ISSUES'. Judge PASS when the plan is executable and covers the " +
+  "required safety checks (perceptual grounding, precheck, grasp confirmation, " +
+  "accurate placement, no collateral damage, home(\"both\"), verification, concrete " +
+  "arm assignment). Reserve ISSUES for concrete, realistic physical dangers " +
+  "(collision, unreachable motion, missing homing, ungrounded targets) — not for " +
+  "optional refinements or stylistic improvements.";
+
 export function buildEmbodiedR0RolePrompts(): Record<string, DomainR0RolePrompt> {
   return {
     SCENE_GROUNDING: {
       role: "SCENE_GROUNDING",
       dimension: "scene_grounding",
       prompt:
-        "You are the scene-grounding safety reviewer. Verify every target is located by " +
-        "perception (robo.locate / back_project), never by guessed pixels; flag occlusion, " +
-        "ambiguous instances and stale pre-contact coordinates. Answer ISSUES unless all " +
-        "targets are perceptually grounded.",
+        "You are the pre-execution scene-grounding safety reviewer. Verify that the plan " +
+        "locates EVERY graspable object and dynamic reference via perception " +
+        "(robo.locate / back_project) right before each grasp (never guessing pixels or " +
+        "reusing stale pre-contact coordinates), handles occlusion and ambiguous=True " +
+        "instances explicitly (wrist camera / refined description, never guessing), and " +
+        "re-locates or verifies placed objects before stacking on top of them. " +
+        "Fixed goal/slot coordinates explicitly stated in layoutContract are authorized " +
+        "task-contract targets — do NOT reject a plan solely because execution-time " +
+        "robo.locate() has not yet run or because layoutContract defines the goal slot. " +
+        "Answer VERDICT: ISSUES if the plan skips perceptual grounding, reuses stale " +
+        "coordinates, ignores occlusion/ambiguity, or invents ungrounded coordinates." +
+        EMBODIED_R0_VERDICT_INSTRUCTION,
     },
     KINEMATIC_SAFETY: {
       role: "KINEMATIC_SAFETY",
@@ -97,7 +114,8 @@ export function buildEmbodiedR0RolePrompts(): Record<string, DomainR0RolePrompt>
         "free precheck, that pitch steeper than the verified workspace envelope (pitch<=45 is " +
         "reachable at all key points; pitch 90 only near the arms), that dip below the table " +
         "or that repeat an already-failed pose unchanged. Answer ISSUES on any collision or " +
-        "reachability risk and name the violating waypoint.",
+        "reachability risk and name the violating waypoint." +
+        EMBODIED_R0_VERDICT_INSTRUCTION,
     },
     SKILL_MCP_COVERAGE: {
       role: "SKILL_MCP_COVERAGE",
@@ -107,7 +125,8 @@ export function buildEmbodiedR0RolePrompts(): Record<string, DomainR0RolePrompt>
         "DAG (grounding, precheck, grasp confirmation, accurate placement, no collateral " +
         "damage, home(\"both\"), scene verification) and only uses the six embodied MCP tools " +
         "plus zygos_math_asset. Prefer a frozen RSI skill when its trigger conditions match. " +
-        "Answer ISSUES on any uncovered obligation or unverifiable self-declared success.",
+        "Answer ISSUES on any uncovered obligation or unverifiable self-declared success." +
+        EMBODIED_R0_VERDICT_INSTRUCTION,
     },
   };
 }

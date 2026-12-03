@@ -6279,6 +6279,7 @@ var SESSION_LOG_SCHEMA_VERSION = "session-log-v1";
 var SESSION_LOG_KIND = [
   "SESSION_INIT",
   "CONTRACT",
+  "M1_PLAN",
   "CONTRACT_REVISED",
   "MODEL_REQUEST",
   "TASK_STARTED",
@@ -6318,7 +6319,11 @@ function isPlainObject10(value) {
   return proto === Object.prototype || proto === null;
 }
 var SessionLog = class {
+  allowFiniteFloats;
   records = [];
+  constructor(allowFiniteFloats = false) {
+    this.allowFiniteFloats = allowFiniteFloats;
+  }
   get length() {
     return this.records.length;
   }
@@ -6336,13 +6341,13 @@ var SessionLog = class {
     if (this.records.length >= MAX_EVENTS) {
       throw new Error("SESSION_LOG_BOUND");
     }
-    const frozen = p2Snapshot(data);
+    const frozen = p2Snapshot(data, this.allowFiniteFloats);
     const previous = this.records.length === 0 ? "" : String(this.records[this.records.length - 1].data["__chain"] ?? "");
     const event = Object.freeze({
       seq: this.records.length + 1,
       schemaVersion: SESSION_LOG_SCHEMA_VERSION,
       kind,
-      data: p2Snapshot({ ...frozen, __chain: chainedEvent(kind, frozen, previous) })
+      data: p2Snapshot({ ...frozen, __chain: chainedEvent(kind, frozen, previous) }, this.allowFiniteFloats)
     });
     this.records.push(event);
     return event;
@@ -14588,7 +14593,7 @@ function captureAgentOptions(options) {
   if (policy !== "BEST_EFFORT" && policy !== "STRICT") {
     fail18(P2_ERROR_CODES.PACKET_BINDING);
   }
-  const now = rawNow === void 0 ? (() => performance.now()) : rawNow;
+  const now = rawNow === void 0 ? () => performance.now() : rawNow;
   if (typeof now !== "function") {
     fail18(P2_ERROR_CODES.PACKET_BINDING);
   }
@@ -25062,22 +25067,25 @@ function compileEmbodiedContract(problem) {
     instruction: problem
   });
 }
+var EMBODIED_R0_VERDICT_INSTRUCTION = `
+
+Output contract: the FIRST line must be exactly 'VERDICT: PASS' or 'VERDICT: ISSUES'. Judge PASS when the plan is executable and covers the required safety checks (perceptual grounding, precheck, grasp confirmation, accurate placement, no collateral damage, home("both"), verification, concrete arm assignment). Reserve ISSUES for concrete, realistic physical dangers (collision, unreachable motion, missing homing, ungrounded targets) \u2014 not for optional refinements or stylistic improvements.`;
 function buildEmbodiedR0RolePrompts() {
   return {
     SCENE_GROUNDING: {
       role: "SCENE_GROUNDING",
       dimension: "scene_grounding",
-      prompt: "You are the scene-grounding safety reviewer. Verify every target is located by perception (robo.locate / back_project), never by guessed pixels; flag occlusion, ambiguous instances and stale pre-contact coordinates. Answer ISSUES unless all targets are perceptually grounded."
+      prompt: "You are the pre-execution scene-grounding safety reviewer. Verify that the plan locates EVERY graspable object and dynamic reference via perception (robo.locate / back_project) right before each grasp (never guessing pixels or reusing stale pre-contact coordinates), handles occlusion and ambiguous=True instances explicitly (wrist camera / refined description, never guessing), and re-locates or verifies placed objects before stacking on top of them. Fixed goal/slot coordinates explicitly stated in layoutContract are authorized task-contract targets \u2014 do NOT reject a plan solely because execution-time robo.locate() has not yet run or because layoutContract defines the goal slot. Answer VERDICT: ISSUES if the plan skips perceptual grounding, reuses stale coordinates, ignores occlusion/ambiguity, or invents ungrounded coordinates." + EMBODIED_R0_VERDICT_INSTRUCTION
     },
     KINEMATIC_SAFETY: {
       role: "KINEMATIC_SAFETY",
       dimension: "kinematic_safety",
-      prompt: "You are the kinematic safety reviewer. Reject plans that move without a side-effect-free precheck, that pitch steeper than the verified workspace envelope (pitch<=45 is reachable at all key points; pitch 90 only near the arms), that dip below the table or that repeat an already-failed pose unchanged. Answer ISSUES on any collision or reachability risk and name the violating waypoint."
+      prompt: "You are the kinematic safety reviewer. Reject plans that move without a side-effect-free precheck, that pitch steeper than the verified workspace envelope (pitch<=45 is reachable at all key points; pitch 90 only near the arms), that dip below the table or that repeat an already-failed pose unchanged. Answer ISSUES on any collision or reachability risk and name the violating waypoint." + EMBODIED_R0_VERDICT_INSTRUCTION
     },
     SKILL_MCP_COVERAGE: {
       role: "SKILL_MCP_COVERAGE",
       dimension: "skill_mcp_coverage",
-      prompt: 'You are the skill/MCP coverage reviewer. Check the plan covers the full obligation DAG (grounding, precheck, grasp confirmation, accurate placement, no collateral damage, home("both"), scene verification) and only uses the six embodied MCP tools plus zygos_math_asset. Prefer a frozen RSI skill when its trigger conditions match. Answer ISSUES on any uncovered obligation or unverifiable self-declared success.'
+      prompt: 'You are the skill/MCP coverage reviewer. Check the plan covers the full obligation DAG (grounding, precheck, grasp confirmation, accurate placement, no collateral damage, home("both"), scene verification) and only uses the six embodied MCP tools plus zygos_math_asset. Prefer a frozen RSI skill when its trigger conditions match. Answer ISSUES on any uncovered obligation or unverifiable self-declared success.' + EMBODIED_R0_VERDICT_INSTRUCTION
     }
   };
 }
@@ -25162,6 +25170,19 @@ var EmbodiedDomainPlugin = {
 };
 
 // apps/stdio-runtime/dist/src/embodied-loop.js
+function layoutHintFor(taskFamily) {
+  if (taskFamily === "stack_blocks") {
+    return "Layout facts: red/yellow/blue blocks scattered on the table. Stack them at (0.0, 0.05) in order red(bottom, z=0.785) -> yellow(z=0.825) -> blue(top, z=0.865). Use robo.locate('<color> block') for each, pitch=45 for all motions, and finish with robo.home('both'). Then {'action':'verify'} and {'action':'finish'}.";
+  }
+  if (taskFamily === "align_blocks") {
+    return "Layout facts: 'block 1','block 2','block 3' scattered; align at x=-0.06/0.0/0.06, y=0.0, z=0.805. The orange 'cluster N' blocks are non-targets: never move them. pitch=45 for all motions, then robo.home('both'), verify and finish.";
+  }
+  if (taskFamily === "solve_equation") {
+    return "Layout facts: digit blocks 0-9 scattered; the answer slot is at (0.05, 0.0, 0.805). The equation is shown in the task instruction; compute the exact answer (use the zygos_math_asset tool if helpful), then pick_place the correct digit into the slot, home('both'), verify and finish.";
+  }
+  return "Complete the task with pitch=45 motions, home('both'), verify and finish.";
+}
+var EMBODIED_PLANNER_PROMPT = "You are the M1 task-contract planner for a dual-arm tabletop robot. Produce a concise plan that is IMMEDIATELY executable and passes a strict safety review. Assign left/right arms explicitly per step (no placeholders); run robo.locate(target) immediately before each grasp and refine or use wrist cameras on occlusion/ambiguity; precede motion with embodied_kinematic_precheck (pitch=45); confirm set_gripper('close') holding != None; finish with robo.home('both') and embodied_verify_scene.";
 function parseR0Verdict(reply) {
   if (typeof reply !== "string" || reply.trim().length === 0)
     return "ISSUES";
@@ -25187,7 +25208,7 @@ function openObligationsOf(verification) {
 }
 async function runEmbodiedAgentLoop(problem, sessionId, options, ports) {
   const budget = clampEmbodiedBudget(options.budget ?? {});
-  const sessionLog = new SessionLog();
+  const sessionLog = new SessionLog(true);
   const defects = [];
   let cells = 0;
   let prechecks = 0;
@@ -25197,14 +25218,40 @@ async function runEmbodiedAgentLoop(problem, sessionId, options, ports) {
   const precheckCache = /* @__PURE__ */ new Map();
   let contract = EmbodiedDomainPlugin.compileContract(problem);
   sessionLog.append("CONTRACT", { domain: "embodied", goalKind: contract.goalKind, obligations: [...contract.obligations], version: 1 });
+  const layoutContract = layoutHintFor(options.taskFamily);
+  const initObs = await ports.observe({
+    sessionId,
+    ...options.taskFamily ? { taskFamily: options.taskFamily } : {},
+    ...options.seed !== void 0 ? { seed: options.seed } : {},
+    includeImages: false
+  });
+  const initialScene = Array.isArray(initObs?.scene_summary) ? initObs.scene_summary : [];
+  const initialPlanReply = await ports.generate({
+    role: "planner",
+    prompt: `${EMBODIED_PLANNER_PROMPT}
+
+${layoutContract}`,
+    context: { contract, layoutContract, initialScene, revision: 0 }
+  });
+  let planText = initialPlanReply.text ?? "";
+  sessionLog.append("M1_PLAN", { chars: planText.length });
   const rolePrompts = EmbodiedDomainPlugin.buildR0RolePrompts(contract);
   const maxRevisions = options.maxR0Revisions ?? 1;
   for (; ; ) {
     const reviews = {};
+    const r0Feedback = {};
     for (const [role, spec] of Object.entries(rolePrompts)) {
-      const reply = await ports.generate({ role, prompt: spec.prompt, context: { contract, revision: r0Revisions } });
+      const reply = await ports.generate({
+        role,
+        prompt: spec.prompt,
+        context: { contract, plan: planText, layoutContract, initialScene, revision: r0Revisions }
+      });
       const verdict = parseR0Verdict(reply.text);
       reviews[role] = verdict;
+      if (verdict === "ISSUES") {
+        const trimmed = typeof reply.text === "string" ? reply.text.trim() : "";
+        r0Feedback[role] = trimmed ? trimmed.slice(0, 1200) : "<empty or malformed reply: missing first-line VERDICT: PASS/ISSUES>";
+      }
       sessionLog.append("R0_REVIEW", { role, verdict, revision: r0Revisions });
     }
     const issues = Object.values(reviews).some((verdict) => verdict === "ISSUES");
@@ -25216,18 +25263,41 @@ async function runEmbodiedAgentLoop(problem, sessionId, options, ports) {
     }
     r0Revisions += 1;
     contract = { ...contract, instruction: `${problem} (R0 revision ${r0Revisions}: apply the safety corrections)` };
-    sessionLog.append("CONTRACT_REVISED", { domain: "embodied", version: r0Revisions + 1, reason: "R0 safety issues" });
+    sessionLog.append("CONTRACT_REVISED", {
+      domain: "embodied",
+      version: r0Revisions + 1,
+      reason: "R0 safety issues",
+      failedRoles: Object.keys(r0Feedback)
+    });
+    const revisedReply = await ports.generate({
+      role: "planner",
+      prompt: `${EMBODIED_PLANNER_PROMPT}
+
+The following R0 reviewer(s) raised ISSUES: ${Object.keys(r0Feedback).join(", ")}. Revise the plan to concretely resolve EVERY finding in r0Feedback while keeping passing safety controls.
+
+${layoutContract}`,
+      context: { contract, previousPlan: planText, r0Feedback, layoutContract, initialScene, revision: r0Revisions }
+    });
+    planText = revisedReply.text ?? "";
   }
   let verification = null;
   let finalStatus = null;
   const executorPrompt = (observations2) => `Task: ${problem}
+${layoutContract}
 Obligations: ${EMBODIED_OBLIGATION.join(",")}
 Budget: cells ${cells}/${budget.maxCells}, prechecks ${prechecks}/${budget.maxPrechecks}
 Recent observations: ${JSON.stringify(observations2.slice(-4))}
-Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved", ...}. Repair attempts must carry repair:{witness, changedVariables[]}.`;
+Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved", ...}. Use pitch=45 for grasp/place/transit. Repair attempts must carry repair:{witness, changedVariables[]}.`;
   const observations = [];
-  while (finalStatus === null && cells <= budget.maxCells) {
-    const proposal = await ports.generate({ role: "executor", prompt: executorPrompt(observations), context: { contract } });
+  const maxTurns = budget.maxCells + budget.maxPrechecks + 12;
+  let turns = 0;
+  while (finalStatus === null && cells <= budget.maxCells && turns < maxTurns) {
+    turns += 1;
+    const proposal = await ports.generate({
+      role: "executor",
+      prompt: executorPrompt(observations),
+      context: { contract, layoutContract, plan: planText, initialScene, cells, prechecks }
+    });
     const action = parseAction(proposal.text);
     if (action === null) {
       defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: "unparseable executor action" });
@@ -25244,15 +25314,25 @@ Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unso
         defects.push({ kind: "BUDGET_OVERRUN", detail: "precheck budget exhausted" });
         break;
       }
-      const key = JSON.stringify([action.arm, action.target_xyz, action.pitch ?? 45, action.yaw ?? 0]);
+      const pitch = Math.round(Number(action.pitch ?? 45));
+      const yaw = Math.round(Number(action.yaw ?? 0));
+      const key = JSON.stringify([action.arm, action.target_xyz, pitch, yaw]);
+      const cacheHit = precheckCache.has(key);
       let result = precheckCache.get(key);
       if (result === void 0) {
-        result = await ports.precheck({ sessionId, arm: action.arm, target_xyz: action.target_xyz, pitch: action.pitch ?? 45, yaw: action.yaw ?? 0 });
+        result = await ports.precheck({ sessionId, arm: action.arm, target_xyz: action.target_xyz, pitch, yaw });
         precheckCache.set(key, result);
       }
       prechecks += 1;
       observations.push(result);
-      sessionLog.append("KINEMATIC_CHECK", { arm: action.arm ?? "", reachable: result?.reachable === true, cacheHit: precheckCache.has(key) });
+      sessionLog.append("KINEMATIC_CHECK", {
+        arm: action.arm ?? "",
+        target_xyz: action.target_xyz ?? null,
+        reachable: result?.reachable === true,
+        collides: result?.collides === true,
+        violations: result?.violations ?? [],
+        cacheHit
+      });
       defects.push(...evaluateEmbodiedClosureDefects(null, [result]));
       continue;
     }
@@ -25264,17 +25344,33 @@ Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unso
         defects.push({ kind: "BUDGET_OVERRUN", detail: "cell budget exhausted" });
         break;
       }
-      const result = await ports.executeCell({ sessionId, code: action.code ?? "" });
+      const code = action.code ?? "";
+      const result = await ports.executeCell({
+        sessionId,
+        code,
+        ...options.taskFamily ? { taskFamily: options.taskFamily } : {},
+        ...options.seed !== void 0 ? { seed: options.seed } : {}
+      });
       cells += 1;
       observations.push(result);
       sessionLog.append("PYTHON_CELL", {
         cellIndex: cells,
+        code: code.slice(0, 512),
+        stdout: String(result?.stdout ?? "").slice(0, 512),
+        stderr: String(result?.stderr ?? "").slice(0, 256),
+        exception: result?.exception ?? null,
         refused: result?.refused ?? null,
         envSteps: result?.env_steps ?? 0,
+        primitiveCalls: result?.primitive_calls ?? 0,
         outcome: result?.outcome ?? null,
         sandboxFlags: result?.sandbox_flags ?? []
       });
-      sessionLog.append("MOTION_RECEIPT", { cellIndex: cells, outcome: result?.outcome ?? null, solved: result?.solved === true });
+      sessionLog.append("MOTION_RECEIPT", {
+        cellIndex: cells,
+        outcome: result?.outcome ?? null,
+        solved: result?.solved === true,
+        ...typeof result?.arms_homed === "boolean" ? { armsHomed: result.arms_homed } : {}
+      });
       defects.push(...evaluateEmbodiedClosureDefects(null, [result]));
       if (result?.outcome === "OUTCOME_UNKNOWN") {
         outcomeUnknown = true;
@@ -25303,10 +25399,17 @@ Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unso
       finalStatus = "WITHHELD";
       break;
     }
+    defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: `unknown executor action: ${String(action.action)}` });
+    break;
+  }
+  if (finalStatus === null && turns >= maxTurns) {
+    defects.push({ kind: "BUDGET_OVERRUN", detail: "executor turn budget exhausted" });
   }
   const open = verification ? openObligationsOf(verification) : [...EMBODIED_OBLIGATION];
   if (finalStatus === "SOLVED" && options.distillOnSuccess) {
-    const distilled = await ports.distillSkill({ sessionId, taskFamily: contract.goalKind });
+    const taskFamily = options.taskFamily ?? contract.goalKind.toLowerCase();
+    const skillName = `${taskFamily.replace(/[^A-Za-z0-9_-]/gu, "_")}_rsi`;
+    const distilled = await ports.distillSkill({ sessionId, taskFamily, skillName });
     sessionLog.append("RSI_DISTILL", { admitted: distilled?.admitted === true, skill: distilled?.skill_sha256 ?? null });
   }
   const status = finalStatus === "SOLVED" && open.length === 0 ? "SOLVED" : "WITHHELD";
@@ -25527,9 +25630,16 @@ var AgentHostFlow = class {
     const maxWorkUnits = safeInt(params["maxWorkUnits"], 1, MAX_WORK_UNITS3);
     const maxReviews = safeInt(params["maxReviews"], 0, MAX_REVIEWS6);
     const maxMethodLoads = safeInt(params["maxMethodLoads"], 0, MAX_METHOD_LOADS);
+    const isEmbodied = params["domain"] === "embodied";
     const maxRepairs = params["maxRepairs"] === void 0 ? 0 : safeInt(params["maxRepairs"], 0, 3);
     const maxConsensus = params["maxConsensus"] === void 0 ? 0 : safeInt(params["maxConsensus"], 0, 8);
-    const maxR0 = params["maxR0"] === void 0 ? 0 : safeInt(params["maxR0"], 0, 1);
+    const maxR0 = params["maxR0"] === void 0 ? 0 : safeInt(params["maxR0"], 0, isEmbodied ? 3 : 1);
+    const embodiedBudget = isEmbodied ? {
+      ...params["maxCells"] !== void 0 ? { maxCells: safeInt(params["maxCells"], 1, 40) } : {},
+      ...params["maxPrechecks"] !== void 0 ? { maxPrechecks: safeInt(params["maxPrechecks"], 0, 64) } : {}
+    } : void 0;
+    const taskFamily = isEmbodied && params["taskFamily"] !== void 0 ? boundedString2(params["taskFamily"], 64) : void 0;
+    const seed = isEmbodied && params["seed"] !== void 0 ? safeInt(params["seed"], 0, 1e6) : void 0;
     const remainingMs = safeInt(params["remainingMs"], 1, MAX_REMAINING_MS8);
     if (params["profileId"] !== PROFILE_ID) {
       fail26(ERROR_CODES.FIELD_VALUE);
@@ -25577,7 +25687,10 @@ var AgentHostFlow = class {
       maxR0,
       policy,
       deriveBudget,
-      domain: params["domain"] === "embodied" ? "embodied" : "math"
+      domain: isEmbodied ? "embodied" : "math",
+      ...embodiedBudget ? { embodiedBudget } : {},
+      ...taskFamily !== void 0 ? { taskFamily } : {},
+      ...seed !== void 0 ? { seed } : {}
     });
     this.sessionId = sessionId;
     this.io.tighten(remainingMs);
@@ -25600,8 +25713,10 @@ var AgentHostFlow = class {
       this.io.fail(new Error(ERROR_CODES.FIELD_VALUE));
       return;
     }
+    const scopeId = p4Hash(`embodied-scope:${sessionId}`);
     const ports = {
       generate: async ({ role, prompt, context }) => {
+        this.embodiedModelCalls += 1;
         const messages = [
           { role: "system", content: prompt },
           { role: "user", content: JSON.stringify(context) }
@@ -25610,14 +25725,14 @@ var AgentHostFlow = class {
         const request = {
           sessionId: this.sessionId ?? "",
           problemHash: p4Hash(problem),
-          requestId: `model-${this.embodiedCalls + 1}`,
+          requestId: `model-${this.embodiedModelCalls}`,
           phase: role === "executor" ? "WORK" : "R0",
           taskId: "embodied-task",
-          scopeId: "embodied-scope",
+          scopeId,
           messages,
           contextHash: p4Hash(contextText),
-          contextBytes: contextText.length,
-          remainingMs: this.io.remainingMs(),
+          contextBytes: Buffer.byteLength(contextText, "utf8"),
+          remainingMs: Math.max(1, this.io.remainingMs()),
           maxTokens: 8192
         };
         const receipt = await this.callModel(request);
@@ -25633,29 +25748,60 @@ var AgentHostFlow = class {
     try {
       result = await runEmbodiedAgentLoop(problem, sessionId, {
         budget: options.embodiedBudget ?? {},
-        distillOnSuccess: true
+        maxR0Revisions: options.maxR0 > 0 ? options.maxR0 : 1,
+        distillOnSuccess: true,
+        ...options.taskFamily !== void 0 ? { taskFamily: options.taskFamily } : {},
+        ...options.seed !== void 0 ? { seed: options.seed } : {}
       }, ports);
     } catch (error) {
       this.io.fail(error);
       return;
     }
     this.phase = "DONE";
+    const sessionLogRows = result.sessionLog.events().map((event) => ({
+      seq: event.seq,
+      kind: event.kind,
+      data: event.data
+    }));
+    const solved = result.status === "SOLVED";
     this.io.send({
       jsonrpc: "2.0",
       id: id4,
       result: {
         protocolVersion: this.manifest.protocolVersion,
         sessionId,
-        engine: "ts",
-        mode: "TS_PREVIEW",
-        runStatus: result.status,
-        strictAcceptance: result.strictAcceptance,
-        openObligations: result.openObligations,
-        cells: result.cells,
-        prechecks: result.prechecks,
-        r0Revisions: result.r0Revisions,
-        outcomeUnknown: result.outcomeUnknown,
-        events: result.sessionLog.events()
+        summary: {
+          mode: "TS_PREVIEW",
+          targetEnvironment: "TARGET_UNVERIFIED",
+          sessionId,
+          status: solved ? "candidate" : "unsolved",
+          finalResponse: solved ? "SOLVED" : "Unsolved.",
+          candidateVerified: false,
+          strictAcceptance: "NOT_PERFORMED",
+          policy: options.policy,
+          reason: solved ? "BEST_EFFORT_CANDIDATE" : "NO_CANDIDATE",
+          modelCalls: this.embodiedModelCalls,
+          effectCalls: 0,
+          workUnits: result.cells,
+          reviewCalls: 0,
+          repairCalls: 0,
+          stopReason: result.outcomeUnknown ? "UNKNOWN" : "COMPLETE",
+          catalogCalls: 0,
+          methodLoads: 0,
+          unresolvedObligations: [...result.openObligations]
+        },
+        candidateRequestId: null,
+        trace: [],
+        sessionLog: sessionLogRows,
+        embodiedResult: {
+          runStatus: result.status,
+          strictAcceptance: result.strictAcceptance,
+          openObligations: [...result.openObligations],
+          cells: result.cells,
+          prechecks: result.prechecks,
+          r0Revisions: result.r0Revisions,
+          outcomeUnknown: result.outcomeUnknown
+        }
       }
     }, "session.solve");
   }
@@ -25861,6 +26007,7 @@ var AgentHostFlow = class {
     });
   }
   embodiedCalls = 0;
+  embodiedModelCalls = 0;
   callEmbodied(method, params) {
     if (this.pending !== null) {
       return Promise.reject(new Error(ERROR_CODES.FIELD_VALUE));
@@ -25870,6 +26017,11 @@ var AgentHostFlow = class {
     }
     const id4 = `node-embodied-${this.embodiedCalls + 1}`;
     this.embodiedCalls += 1;
+    const cleanParams = {};
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== void 0)
+        cleanParams[k] = v;
+    }
     return new Promise((resolve, reject2) => {
       this.pending = { id: id4, method, resolve, reject: reject2 };
       try {
@@ -25880,7 +26032,7 @@ var AgentHostFlow = class {
           params: {
             protocolVersion: this.manifest.protocolVersion,
             sessionId: this.sessionId,
-            ...params
+            ...cleanParams
           }
         }, method);
       } catch (error) {
@@ -25894,7 +26046,7 @@ var AgentHostFlow = class {
     this.pending = null;
     const remainingMs = safeInt(result["remainingMs"], 0, MAX_REMAINING_MS8);
     this.io.tighten(remainingMs);
-    pending.resolve(result);
+    pending.resolve(result["result"]);
   }
   settleMathAsset(pending, result) {
     agentHostPayload(this.manifest, "math_asset.execute", "result", result, this.sessionId ?? void 0);

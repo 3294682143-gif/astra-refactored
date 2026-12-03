@@ -72,6 +72,37 @@ def main() -> int:
     init_props["domain"] = {"type": "string", "enum": ["math", "embodied"]}
     init_props["maxCells"] = {"type": "integer", "minimum": 1, "maximum": 40}
     init_props["maxPrechecks"] = {"type": "integer", "minimum": 0, "maximum": 64}
+    init_props["taskFamily"] = {"type": "string", "minLength": 1, "maxLength": 64}
+    init_props["seed"] = {"type": "integer", "minimum": 0, "maximum": 1000000}
+    init_props["maxR0"] = {"type": "integer", "minimum": 0, "maximum": 3}
+
+    solve_res_props = methods["session.solve"]["result"]["properties"]
+    solve_res_props["embodiedResult"] = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": [
+            "runStatus",
+            "strictAcceptance",
+            "openObligations",
+            "cells",
+            "prechecks",
+            "r0Revisions",
+            "outcomeUnknown",
+        ],
+        "properties": {
+            "runStatus": {"type": "string", "enum": ["SOLVED", "WITHHELD"]},
+            "strictAcceptance": {"type": "string", "enum": ["PERFORMED", "NOT_PERFORMED"]},
+            "openObligations": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {"type": "string", "minLength": 1, "maxLength": 64},
+            },
+            "cells": {"type": "integer", "minimum": 0, "maximum": 64},
+            "prechecks": {"type": "integer", "minimum": 0, "maximum": 128},
+            "r0Revisions": {"type": "integer", "minimum": 0, "maximum": 10},
+            "outcomeUnknown": {"type": "boolean"},
+        },
+    }
 
     methods["embodied.observe"] = embodied_method(
         {"cameras": {"type": "array"}, "includeImages": {"type": "boolean"},
@@ -93,7 +124,14 @@ def main() -> int:
          "skillName": {"type": "string"}, "skill_name": {"type": "string"}},
         ["skillName"])
     out = ROOT / "packages" / "protocol" / "schema" / "agent-host-v15-embodied.schema.json"
-    out.write_text(json.dumps(schema, ensure_ascii=False, indent=2), encoding="utf-8")
+    rendered = json.dumps(schema, ensure_ascii=False, indent=2)
+    out.write_text(rendered, encoding="utf-8")
+    for mirror in (
+        ROOT / "release" / "schema" / "agent-host-v15-embodied.schema.json",
+        ROOT / "apps" / "stdio-runtime" / "dist" / "src" / "schema" / "agent-host-v15-embodied.schema.json",
+    ):
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        mirror.write_text(rendered, encoding="utf-8")
     print(f"written {out.name}: {len(methods)} methods")
     return 0
 

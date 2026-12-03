@@ -19,6 +19,12 @@ export interface EmbodiedViewModel {
   readonly r0Verdicts: readonly { role: string; verdict: string }[];
 }
 
+const EMBODIED_R0_ROLES = new Set([
+  "SCENE_GROUNDING",
+  "KINEMATIC_SAFETY",
+  "SKILL_MCP_COVERAGE",
+]);
+
 export function projectEmbodiedView(events: readonly RunEventEnvelope[]): EmbodiedViewModel {
   const cells: PythonCellView[] = [];
   const trajectory: TrajectoryPoint[] = [];
@@ -71,8 +77,11 @@ export function projectEmbodiedView(events: readonly RunEventEnvelope[]): Embodi
       hasEmbodied = true;
       rsiReused = String(data.skill ?? data.skill_name ?? data.rsi_reused ?? "") || null;
     } else if (kind === "R0_REVIEW") {
-      hasEmbodied = true;
-      r0Verdicts.push({ role: String(data.role ?? ""), verdict: String(data.verdict ?? "") });
+      const role = String(data.role ?? "");
+      if (EMBODIED_R0_ROLES.has(role)) {
+        hasEmbodied = true;
+        r0Verdicts.push({ role, verdict: String(data.verdict ?? "") });
+      }
     }
   }
 
