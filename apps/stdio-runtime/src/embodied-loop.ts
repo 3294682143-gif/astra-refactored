@@ -19,7 +19,6 @@ import {
 } from "@astra/protocol";
 import { SessionLog } from "@astra/runtime-core";
 import {
-  EMBODIED_VERIFY_FINISH_RULE,
   EmbodiedDomainPlugin,
   evaluateEmbodiedClosureDefects,
   validateEmbodiedMonotonicRepair,
@@ -225,20 +224,10 @@ export async function runEmbodiedAgentLoop(
 
   let verification: any = null;
   let finalStatus: "SOLVED" | "WITHHELD" | null = null;
-  let consecutiveVerifies = 0;
-  // Read-only verify digest (mirrors the Python executor's last_verify): the
-  // model sees solved/open obligations and its own verify-spin count so it can
-  // converge to finish.  R-4: the model decides; the loop never auto-finishes.
-  const lastVerifyView = () => verification ? {
-    solved: verification?.judge?.solved === true,
-    openObligations: openObligationsOf(verification),
-    consecutiveVerifies,
-  } : null;
   const executorPrompt = (observations: unknown[]) =>
     `Task: ${problem}\n${layoutContract}\nObligations: ${EMBODIED_OBLIGATION.join(",")}\n` +
     `Budget: cells ${cells}/${budget.maxCells}, prechecks ${prechecks}/${budget.maxPrechecks}\n` +
     `Recent observations: ${JSON.stringify(observations.slice(-4))}\n` +
-    `Last verify: ${JSON.stringify(lastVerifyView())}\n` +
     `Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved", ...}. ` +
     `Use pitch=45 for grasp/place/transit. Repair attempts must carry repair:{witness, changedVariables[]}.`;
 
@@ -306,7 +295,6 @@ export async function runEmbodiedAgentLoop(
         ...(options.seed !== undefined ? { seed: options.seed } : {}),
       });
       cells += 1;
-      consecutiveVerifies = 0;
       observations.push(result);
       sessionLog.append("PYTHON_CELL", {
         cellIndex: cells,
@@ -336,7 +324,6 @@ export async function runEmbodiedAgentLoop(
     }
     if (action.action === "verify") {
       verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
-      consecutiveVerifies += 1;
       observations.push(verification);
       continue;
     }

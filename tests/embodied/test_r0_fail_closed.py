@@ -6,8 +6,6 @@ ISSUES / unreviewable.  VERDICT: ISSUES drives the bounded revision path.
 """
 from __future__ import annotations
 
-import json
-
 from python.astra_agentarts.embodied_executor import _r0_verdict
 
 

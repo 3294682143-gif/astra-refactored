@@ -25103,7 +25103,6 @@ function routeEmbodiedKnowledge(contract) {
   });
 }
 var PLACEMENT_TOLERANCE_M = 0.015;
-var EMBODIED_VERIFY_FINISH_RULE = 'If the latest verify result in observations/last_verify has solved=true and open_obligations=[] (no unsolved obligations), DO NOT call verify again \u2014 immediately output {"action":"finish","status":"success"}. If two consecutive verify calls still return open obligations, inspect open_obligations and issue a repair cell or precheck that changes a physical variable instead of repeating verify.';
 function evaluateEmbodiedClosureDefects(packet, observations) {
   const defects = [];
   const add = (kind, detail, obligationId) => {
@@ -25283,12 +25282,6 @@ ${layoutContract}`,
   }
   let verification = null;
   let finalStatus = null;
-  let consecutiveVerifies = 0;
-  const lastVerifyView = () => verification ? {
-    solved: verification?.judge?.solved === true,
-    openObligations: openObligationsOf(verification),
-    consecutiveVerifies
-  } : null;
   const executorPrompt = (observations2) => `Task: ${problem}
 ${layoutContract}
 Obligations: ${EMBODIED_OBLIGATION.join(",")}
@@ -25359,7 +25352,6 @@ Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unso
         ...options.seed !== void 0 ? { seed: options.seed } : {}
       });
       cells += 1;
-      consecutiveVerifies = 0;
       observations.push(result);
       sessionLog.append("PYTHON_CELL", {
         cellIndex: cells,
@@ -25389,7 +25381,6 @@ Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unso
     }
     if (action.action === "verify") {
       verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
-      consecutiveVerifies += 1;
       observations.push(verification);
       continue;
     }

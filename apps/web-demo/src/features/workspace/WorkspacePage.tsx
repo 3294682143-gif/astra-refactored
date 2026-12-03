@@ -768,7 +768,6 @@ export function WorkspacePage() {
                         trajectory={embodiedView.trajectory}
                         collisionViolations={embodiedView.collisionViolations}
                         armsHomed={embodiedView.armsHomed}
-                        backendTier={embodiedView.backendTier}
                         compact={viewModel.mode === "completed"}
                       />
                       <PythonCellConsole

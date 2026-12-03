@@ -10,7 +10,6 @@ stronger parameterization and knowledge-base re-ingestion).
 """
 from __future__ import annotations
 
-import ast
 import hashlib
 import json
 import re
@@ -20,52 +19,10 @@ from .backend import Ledger
 from .cell_sandbox import StatefulRobotCellSandbox
 from .robot_base import DualArmRobot
 from .sandbox_audit import audit_source, blocked_names
-from .backend_factory import create_backend
+from .sim_backend_cpu import CpuTabletopDualArmBackend
 
 SKILLS_DIR = Path(__file__).resolve().parent / "rsi_skills"
 REGRESSION_SEEDS = (101, 202, 303)
-#: Read-only probe calls; a cell whose top-level statements are ALL of these
-#: (or plain assignments of them) is exploration-only and never enters a skill.
-READ_ONLY_CALLS = ("print", "dir", "locate", "back_project", "show", "display",
-                   "repr", "str", "len", "vars")
-PROVENANCES = ("live_maas_llm", "scripted_baseline")
-
-
-def _call_name(node: ast.Call) -> str:
-    func = node.func
-    if isinstance(func, ast.Attribute):
-        return func.attr
-    if isinstance(func, ast.Name):
-        return func.id
-    return ""
-
-
-def _is_read_only_expr(node: ast.AST) -> bool:
-    if isinstance(node, ast.Call):
-        return _call_name(node) in READ_ONLY_CALLS
-    return isinstance(node, (ast.Constant, ast.Name, ast.Tuple, ast.List, ast.Dict))
-
-
-def _is_probe_only_cell(cell: str) -> bool:
-    """True when every top-level statement is a read-only probe.
-
-    Anything else — helper definitions, indirect manipulation calls such as
-    ``pick_place(...)``, motion primitives — is KEPT, so cells that mutate the
-    scene through a previously defined helper are never stripped by mistake.
-    """
-    try:
-        tree = ast.parse(cell)
-    except SyntaxError:
-        return False  # unparseable code is kept so the audit can flag it
-    if not tree.body:
-        return True
-    for stmt in tree.body:
-        if isinstance(stmt, ast.Expr) and _is_read_only_expr(stmt.value):
-            continue
-        if isinstance(stmt, ast.Assign) and _is_read_only_expr(stmt.value):
-            continue
-        return False
-    return True
 
 
 def _strip_debug_lines(code: str) -> str:
@@ -79,17 +36,9 @@ def _strip_debug_lines(code: str) -> str:
 
 
 def synthesize_skill_code(cell_history: list[str]) -> str:
-    """Compose successful cells into one run(robo) program (dynamic locate).
-
-    Probe-only cells (only locate/print/dir/show-class read-only statements)
-    are stripped so frozen skills carry no exploratory noise; helper definitions
-    and indirect manipulation calls are kept, and dynamic robo.locate inside
-    mutating cells survives so new seeds never reuse stale layout.
-    """
+    """Compose successful cells into one run(robo) program (dynamic locate)."""
     body: list[str] = []
     for cell in cell_history:
-        if _is_probe_only_cell(cell):
-            continue
         for line in _strip_debug_lines(cell).splitlines():
             body.append("    " + line if line.strip() else "")
         body.append("")
@@ -105,19 +54,14 @@ def distill_from_session(service, session_id: str, task_family: str, skill_name:
     session = service.session(session_id)
     if not session.cell_history:
         return {"admitted": False, "reason": "no verified cells to distill"}
-    # Regression runs on the SAME physics engine as the session, so a skill
-    # cannot be certified on Tier-1 while the trajectory was Tier-2 (or vice versa).
-    kind = backend_kind or getattr(session, "backend_kind", None) or "cpu"
     skill_code = synthesize_skill_code(session.cell_history)
-    if all(_is_probe_only_cell(cell) for cell in session.cell_history):
-        return {"admitted": False, "reason": "only probe-only cells; nothing physical to distill"}
     flags = audit_source(skill_code)
     blocked = blocked_names(skill_code)
     denied = [flag for flag in flags if flag.startswith("import:")]
     details = []
     passed = 0
     for seed in REGRESSION_SEEDS:
-        backend = create_backend(task_family, seed=seed, backend=kind)
+        backend = CpuTabletopDualArmBackend(task_family, seed=seed)
         robot = DualArmRobot(backend, ledger=Ledger())
         sandbox = StatefulRobotCellSandbox(robot)
         try:
@@ -136,8 +80,6 @@ def distill_from_session(service, session_id: str, task_family: str, skill_name:
     payload = {
         "skill_name": skill_name, "task_family": task_family, "admitted": admitted,
         "skill_sha256": digest, "audit_flags": flags,
-        "provenance": provenance if provenance in PROVENANCES else "scripted_baseline",
-        "backend_tier": getattr(session.backend, "backend_tier", "tier1_cpu"),
         "seed_regression": {"pass": passed, "total": len(REGRESSION_SEEDS), "details": details},
     }
     if admitted:

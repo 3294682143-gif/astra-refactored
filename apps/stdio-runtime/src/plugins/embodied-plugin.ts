@@ -165,15 +165,6 @@ interface ObservationView {
 
 export const PLACEMENT_TOLERANCE_M = 0.015;
 
-/**
- * Stage 1 verify -> finish convergence rule, kept verbatim in sync with the
- * Python EXECUTOR_PROMPT in python/astra_agentarts/embodied_executor.py.
- * The model itself issues finish (R-4); the loop never auto-finishes.
- */
-export const EMBODIED_VERIFY_FINISH_RULE =
-  "If the latest verify result in observations/last_verify has solved=true and open_obligations=[] (no unsolved obligations), DO NOT call verify again — immediately output {\"action\":\"finish\",\"status\":\"success\"}. " +
-  "If two consecutive verify calls still return open obligations, inspect open_obligations and issue a repair cell or precheck that changes a physical variable instead of repeating verify.";
-
 export function evaluateEmbodiedClosureDefects(
   packet: unknown,
   observations: readonly ObservationView[],

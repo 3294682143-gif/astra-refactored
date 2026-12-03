@@ -20,10 +20,10 @@ import threading
 from dataclasses import dataclass, field
 from fractions import Fraction
 
-from .backend import Backend, Ledger
-from .backend_factory import create_backend
+from .backend import Ledger
 from .cell_sandbox import StatefulRobotCellSandbox
 from .robot_base import DualArmRobot
+from .sim_backend_cpu import CpuTabletopDualArmBackend
 from . import kinematics_arx5 as kin
 
 SERVER_NAME = "zygos-embodied"
@@ -71,10 +71,9 @@ TOOLS_SPEC = [
 
 @dataclass
 class EmbodiedSession:
-    backend: Backend
+    backend: CpuTabletopDualArmBackend
     robot: DualArmRobot
     sandbox: StatefulRobotCellSandbox
-    backend_kind: str = "cpu"
     cell_history: list[str] = field(default_factory=list)
     finished: dict | None = None
 
@@ -82,30 +81,20 @@ class EmbodiedSession:
 class ZygosEmbodiedMcpService:
     """Session-owning tool implementation behind the JSON-RPC transport."""
 
-    def __init__(self, *, backend_kind: str | None = None, record_video: bool = False):
+    def __init__(self):
         self.sessions: dict[str, EmbodiedSession] = {}
         self.precheck_cache: dict[str, dict] = {}
-        self.backend_kind = backend_kind
-        self.record_video = record_video
 
-    def session(self, session_id: str, task_family: str = "stack_blocks", seed: int = 0, *,
-                backend_kind: str | None = None) -> EmbodiedSession:
+    def session(self, session_id: str, task_family: str = "stack_blocks", seed: int = 0) -> EmbodiedSession:
         if session_id not in self.sessions:
-            kind = backend_kind if backend_kind is not None else self.backend_kind
-            backend = create_backend(task_family, seed=int(seed), backend=kind,
-                                     record_video=self.record_video)
+            backend = CpuTabletopDualArmBackend(task_family, seed=int(seed))
             robot = DualArmRobot(backend, ledger=Ledger())
-            self.sessions[session_id] = EmbodiedSession(
-                backend, robot, StatefulRobotCellSandbox(robot),
-                backend_kind=getattr(backend, "backend_kind", "cpu"))
+            self.sessions[session_id] = EmbodiedSession(backend, robot, StatefulRobotCellSandbox(robot))
         return self.sessions[session_id]
 
     def close(self) -> None:
         for session in self.sessions.values():
             session.sandbox.close_all()
-            close = getattr(session.backend, "close", None)
-            if callable(close):
-                close()
 
     # -- tool dispatch ---------------------------------------------------------
 
@@ -129,15 +118,11 @@ class ZygosEmbodiedMcpService:
     def _observe(self, d: dict) -> dict:
         session = self.session(d["session_id"], d.get("task_family", "stack_blocks"), d.get("seed", 0))
         backend = session.backend
-        resolution = str(d.get("resolution", "low"))
-        if resolution not in ("low", "high"):
-            resolution = "low"
         images = []
         if d.get("include_images"):
             for camera in d.get("cameras", ["cam_head"]):
-                data = backend.artifact(f"rgb_{camera}_{resolution}.png")
-                images.append({"camera": camera, "resolution": resolution,
-                               "sha256": hashlib.sha256(data).hexdigest(),
+                data = backend.artifact(f"rgb_{camera}_low.png")
+                images.append({"camera": camera, "sha256": hashlib.sha256(data).hexdigest(),
                                "data": base64.b64encode(data).decode("ascii")})
         return {
             "joints": backend._envelope()["joints"], "tcp": backend._envelope()["tcp"],
@@ -148,7 +133,6 @@ class ZygosEmbodiedMcpService:
                 for o in backend.objects.values()
             ],
             "image_refs": images, "evidence_tier": "SENSOR_VERIFIED",
-            "backend_tier": getattr(backend, "backend_tier", "tier1_cpu"),
         }
 
     def _precheck(self, d: dict) -> dict:
@@ -189,14 +173,10 @@ class ZygosEmbodiedMcpService:
     def _python_cell(self, d: dict) -> dict:
         session = self.session(d["session_id"], d.get("task_family", "stack_blocks"), d.get("seed", 0))
         result = session.sandbox.execute_cell(d["session_id"], d["code"])
-        resolution = str(d.get("resolution", "low"))
-        if resolution not in ("low", "high"):
-            resolution = "low"
         images = []
         for camera in session.robot._take_show_requests():
-            data = session.backend.artifact(f"rgb_{camera}_{resolution}.png")
-            images.append({"camera": camera, "resolution": resolution,
-                           "sha256": hashlib.sha256(data).hexdigest(),
+            data = session.backend.artifact(f"rgb_{camera}_low.png")
+            images.append({"camera": camera, "sha256": hashlib.sha256(data).hexdigest(),
                            "data": base64.b64encode(data).decode("ascii")})
         if result.ok:
             session.cell_history.append(d["code"])
@@ -206,7 +186,6 @@ class ZygosEmbodiedMcpService:
             "primitive_calls": result.primitive_calls, "env_steps": result.env_steps,
             "outcome": result.outcome, "images": images,
             "solved": session.backend.solved(),
-            "backend_tier": getattr(session.backend, "backend_tier", "tier1_cpu"),
         }
 
     def _verify_scene(self, d: dict) -> dict:
@@ -231,7 +210,6 @@ class ZygosEmbodiedMcpService:
                     "deviation_m": max((p["deviation_m"] for p in judge["placements"]), default=None),
                     "evidence_tier": "EXACT_KINEMATIC"} for oid in requested]
         return {"results": results, "judge": judge,
-                "backend_tier": getattr(backend, "backend_tier", "tier1_cpu"),
                 "open_obligations": [r["obligation_id"] for r in results if not r["closed"]]}
 
     def _finish(self, d: dict) -> dict:
@@ -252,8 +230,7 @@ class ZygosEmbodiedMcpService:
     def _distill_skill(self, d: dict) -> dict:
         from .rsi_distiller import distill_from_session
 
-        return distill_from_session(self, d["session_id"], d["task_family"], d["skill_name"],
-                                    provenance=d.get("provenance", "scripted_baseline"))
+        return distill_from_session(self, d["session_id"], d["task_family"], d["skill_name"])
 
     def _math_asset(self, d: dict) -> dict:
         asset_id = d["asset_id"]

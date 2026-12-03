@@ -13,7 +13,6 @@ from typing import Any, Dict
 
 from .embodied_executor import EmbodiedExecutor
 from .maas_client import MaasPlanner, PlannerNotConfigured
-from python.astra_embodied.mcp_server import ZygosEmbodiedMcpService
 
 try:
     from agentarts.sdk import AgentArtsRuntimeApp, RequestContext
@@ -26,12 +25,8 @@ except ImportError:  # local dev without agentarts-sdk: executor stays importabl
 
 
 def solve_message(message: str, *, task_family: str = "stack_blocks", seed: int = 0,
-                  planner=None, service=None, max_cells: int = 24,
-                  backend_kind: str | None = None):
+                  planner=None, service=None, max_cells: int = 24):
     planner = planner or MaasPlanner.from_env()
-    if service is None:
-        # backend_kind=None -> ASTRA_EMBODIED_BACKEND env -> "cpu" (factory rule).
-        service = ZygosEmbodiedMcpService(backend_kind=backend_kind)
     executor = EmbodiedExecutor(service=service, planner=planner, max_cells=max_cells,
                                 distill_on_success=True)
     return executor.solve(message, task_family=task_family, seed=seed)
@@ -42,7 +37,6 @@ def to_response(result) -> dict:
         "run_status": result.status,
         "strict_acceptance": "PERFORMED" if result.status == "SOLVED" else "NOT_PERFORMED",
         "open_obligations": result.open_obligations,
-        "backend_tier": getattr(result, "backend_tier", None),
         "cells": result.cells,
         "prechecks": result.prechecks,
         "r0_revisions": result.r0_revisions,
@@ -66,7 +60,6 @@ if app is not None:
                 task_family=payload.get("task_family", "stack_blocks"),
                 seed=int(payload.get("seed", 0)),
                 max_cells=int(payload.get("max_cells", 24)),
-                backend_kind=payload.get("backend"),
             )
             return {"response": to_response(result), "status": "success"}
         except PlannerNotConfigured as exc:

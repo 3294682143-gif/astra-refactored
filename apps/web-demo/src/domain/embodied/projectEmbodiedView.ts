@@ -16,7 +16,6 @@ export interface EmbodiedViewModel {
   readonly frames: readonly CameraFrame[];
   readonly prechecks: number;
   readonly rsiReused: string | null;
-  readonly backendTier: string | null;
   readonly r0Verdicts: readonly { role: string; verdict: string }[];
 }
 
@@ -35,7 +34,6 @@ export function projectEmbodiedView(events: readonly RunEventEnvelope[]): Embodi
   let armsHomed: boolean | null = null;
   let prechecks = 0;
   let rsiReused: string | null = null;
-  let backendTier: string | null = null;
   let hasEmbodied = false;
 
   for (const ev of events) {
@@ -43,8 +41,6 @@ export function projectEmbodiedView(events: readonly RunEventEnvelope[]): Embodi
     const data = ((ev.payload ?? ev.data ?? {}) as Record<string, unknown>);
     if (kind === "PYTHON_CELL") {
       hasEmbodied = true;
-      const tier = (data.backend_tier ?? data.backendTier) as string | undefined;
-      if (tier) backendTier = tier;  // measured tier reported by the Host (Stage 1)
       cells.push({
         index: Number(data.cellIndex ?? data.cell_index ?? cells.length + 1),
         code: String(data.code ?? ""),
@@ -91,6 +87,6 @@ export function projectEmbodiedView(events: readonly RunEventEnvelope[]): Embodi
 
   return {
     hasEmbodied, cells, trajectory, collisionViolations: [...violations],
-    armsHomed, frames, prechecks, rsiReused, backendTier, r0Verdicts,
+    armsHomed, frames, prechecks, rsiReused, r0Verdicts,
   };
 }

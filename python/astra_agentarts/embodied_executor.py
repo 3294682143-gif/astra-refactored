@@ -127,12 +127,6 @@ EXECUTOR_PROMPT = (
     '{"action":"cell","code":"<python using robo>"} | {"action":"verify"} | '
     '{"action":"finish","status":"success"} | {"action":"unsolved"}. '
     "Use pitch=45 for grasp/place/transit. Never claim success without verify. "
-    "If the latest verify result in observations/last_verify has solved=true and "
-    "open_obligations=[] (no unsolved obligations), DO NOT call verify again — "
-    'immediately output {"action":"finish","status":"success"}. '
-    "If two consecutive verify calls still return open obligations, inspect "
-    "open_obligations and issue a repair cell or precheck that changes a physical "
-    "variable instead of repeating verify. "
     "A repair must include repair:{witness, changedVariables:[...]} and change "
     "at least one physical variable; repeating failed parameters is rejected."
 )
@@ -152,7 +146,6 @@ class ExecutorResult:
     rsi_reused: str | None = None  # frozen skill name when zero-planner reuse fired
     images_returned: int = 0       # on-demand vs full-return vision accounting
     arms_homed: bool | None = None
-    backend_tier: str | None = None  # measured physics tier: tier1_cpu / tier2_mujoco
 
 
 def _parse_action(text: str) -> dict | None:
@@ -252,12 +245,8 @@ class EmbodiedExecutor:
             solved = not open_obligations and verification.get("judge", {}).get("solved") is True
             events.append({"kind": "RSI_REUSE", "skill": meta["skill_name"], "solved": solved})
             if solved:
-                reused_result = ExecutorResult("SOLVED", [], 1, 0, 0, False, events, [], None,
-                                               rsi_reused=meta["skill_name"])
-                reuse = self.service.sessions.get(reuse_session)
-                if reuse is not None:
-                    reused_result.backend_tier = getattr(reuse.backend, "backend_tier", None)
-                return reused_result
+                return ExecutorResult("SOLVED", [], 1, 0, 0, False, events, [], None,
+                                      rsi_reused=meta["skill_name"])
             # Honest fallback: the reused skill did not close the scene.
             return None
         return None
@@ -407,7 +396,6 @@ class EmbodiedExecutor:
                     "task_family": task_family, "seed": seed,
                 })
                 cells += 1
-                consecutive_verifies = 0
                 observations.append(outcome)
                 cell_images = outcome.get("images", []) or []
                 result.images_returned += len(cell_images)
@@ -434,7 +422,6 @@ class EmbodiedExecutor:
                 continue
             if kind == "verify":
                 verification = self.service.call("embodied_verify_scene", {"session_id": session_id})
-                consecutive_verifies += 1
                 observations.append(verification)
                 event("VERIFY_SCENE", {
                     "solved": verification.get("judge", {}).get("solved") if isinstance(verification, dict) else None,
@@ -471,8 +458,7 @@ class EmbodiedExecutor:
         if status == "SOLVED" and self.distill_on_success:
             distill = self.service.call("embodied_distill_skill", {
                 "session_id": session_id, "task_family": task_family,
-                "skill_name": self.distill_skill_name or f"{task_family}_rsi",
-                "provenance": self.distill_provenance,
+                "skill_name": f"{task_family}_rsi",
             })
             event("RSI_DISTILL", {"admitted": distill.get("admitted")})
         event("FINAL", {"status": status, "open_obligations": open_obligations})
@@ -483,9 +469,6 @@ class EmbodiedExecutor:
         result.r0_revisions = r0_revisions
         result.outcome_unknown = outcome_unknown
         result.distill = distill
-        session = self.service.sessions.get(session_id)
-        if session is not None:
-            result.backend_tier = getattr(session.backend, "backend_tier", None)
         return result
 
 

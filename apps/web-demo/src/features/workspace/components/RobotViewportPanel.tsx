@@ -26,8 +26,6 @@ interface RobotViewportPanelProps {
   trajectory?: readonly TrajectoryPoint[];
   collisionViolations?: readonly string[];
   armsHomed?: boolean | null;
-  /** Honest physics tier badge: tier1_cpu / tier2_mujoco (never fabricated). */
-  backendTier?: string | null;
   compact?: boolean;
 }
 
@@ -39,17 +37,11 @@ const CAMERA_LABEL: Record<string, string> = {
 
 const PITCH_NOTE = "工作区可达域：pitch≤45 全域可达（实测 19 关键点），高俯仰受腕部限位约束";
 
-const TIER_LABEL: Record<string, string> = {
-  tier1_cpu: "Backend Tier-1 · CPU Kinematics",
-  tier2_mujoco: "Backend Tier-2 · MuJoCo Rigid Physics",
-};
-
 export default function RobotViewportPanel({
   frames = [],
   trajectory = [],
   collisionViolations = [],
   armsHomed = null,
-  backendTier = null,
   compact = false,
 }: RobotViewportPanelProps) {
   const cameras = frames.length > 0 ? frames.map((f) => f.camera) : ["cam_head", "cam_left_wrist", "cam_right_wrist"];
@@ -96,19 +88,6 @@ export default function RobotViewportPanel({
         <Camera size={16} color="#38bdf8" />
         <strong style={{ fontSize: 14 }}>具身观测视口</strong>
         <span style={{ fontSize: 12, color: "#94a3b8" }}>图像按需回传 · 内容寻址</span>
-        <span
-          aria-label="后端物理层级"
-          style={{
-            fontSize: 11,
-            padding: "2px 8px",
-            borderRadius: 999,
-            border: "1px solid #334155",
-            color: backendTier === "tier2_mujoco" ? "#7dd3fc" : "#cbd5e1",
-            background: backendTier === "tier2_mujoco" ? "#082f49" : "#1e293b",
-          }}
-        >
-          {TIER_LABEL[backendTier ?? ""] ?? "Backend Tier 待上报"}
-        </span>
         <span
           style={{
             marginLeft: "auto",
