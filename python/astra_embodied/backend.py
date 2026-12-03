@@ -34,6 +34,9 @@ class Backend(Protocol):
     def solved(self) -> bool:
         """Whether the environment's own success predicate has fired."""
 
+    def verify_physical(self) -> dict[str, Any]:
+        """Authoritative physical judge facts for the obligation mapper."""
+
     def artifact(self, name: str, step: int = -1) -> bytes:
         """Return the bytes of a recorded observation artifact."""
 

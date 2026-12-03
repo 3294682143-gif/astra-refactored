@@ -18,7 +18,7 @@ from .backend import Ledger
 from .cell_sandbox import StatefulRobotCellSandbox
 from .robot_base import DualArmRobot
 from .sandbox_audit import audit_source, blocked_names
-from .sim_backend_cpu import CpuTabletopDualArmBackend
+from .backend_factory import create_backend
 
 SKILLS_DIR = Path(__file__).resolve().parent / "rsi_skills"
 REGRESSION_SEEDS = (101, 202, 303)
@@ -44,10 +44,14 @@ def synthesize_skill_code(cell_history: list[str]) -> str:
     return "def run(robo):\n" + "\n".join(body).rstrip() + "\n"
 
 
-def distill_from_session(service, session_id: str, task_family: str, skill_name: str) -> dict:
+def distill_from_session(service, session_id: str, task_family: str, skill_name: str, *,
+                         backend_kind: str | None = None) -> dict:
     session = service.session(session_id)
     if not session.cell_history:
         return {"admitted": False, "reason": "no verified cells to distill"}
+    # Regression runs on the SAME physics engine as the session, so a skill
+    # cannot be certified on Tier-1 while the trajectory was Tier-2 (or vice versa).
+    kind = backend_kind or getattr(session, "backend_kind", None) or "cpu"
     skill_code = synthesize_skill_code(session.cell_history)
     flags = audit_source(skill_code)
     blocked = blocked_names(skill_code)
@@ -55,7 +59,7 @@ def distill_from_session(service, session_id: str, task_family: str, skill_name:
     details = []
     passed = 0
     for seed in REGRESSION_SEEDS:
-        backend = CpuTabletopDualArmBackend(task_family, seed=seed)
+        backend = create_backend(task_family, seed=seed, backend=kind)
         robot = DualArmRobot(backend, ledger=Ledger())
         sandbox = StatefulRobotCellSandbox(robot)
         try:

@@ -135,6 +135,7 @@ class ExecutorResult:
     rsi_reused: str | None = None  # frozen skill name when zero-planner reuse fired
     images_returned: int = 0       # on-demand vs full-return vision accounting
     arms_homed: bool | None = None
+    backend_tier: str | None = None  # measured physics tier: tier1_cpu / tier2_mujoco
 
 
 def _parse_action(text: str) -> dict | None:
@@ -232,8 +233,12 @@ class EmbodiedExecutor:
             solved = not open_obligations and verification.get("judge", {}).get("solved") is True
             events.append({"kind": "RSI_REUSE", "skill": meta["skill_name"], "solved": solved})
             if solved:
-                return ExecutorResult("SOLVED", [], 1, 0, 0, False, events, [], None,
-                                      rsi_reused=meta["skill_name"])
+                reused_result = ExecutorResult("SOLVED", [], 1, 0, 0, False, events, [], None,
+                                               rsi_reused=meta["skill_name"])
+                reuse = self.service.sessions.get(reuse_session)
+                if reuse is not None:
+                    reused_result.backend_tier = getattr(reuse.backend, "backend_tier", None)
+                return reused_result
             # Honest fallback: the reused skill did not close the scene.
             return None
         return None
@@ -392,6 +397,9 @@ class EmbodiedExecutor:
         result.r0_revisions = r0_revisions
         result.outcome_unknown = outcome_unknown
         result.distill = distill
+        session = self.service.sessions.get(session_id)
+        if session is not None:
+            result.backend_tier = getattr(session.backend, "backend_tier", None)
         return result
 
 
