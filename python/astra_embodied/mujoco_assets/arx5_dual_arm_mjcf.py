@@ -53,7 +53,10 @@ def _arm_xml(arm: str) -> str:
     ]
     for index, (pos, euler, axis) in enumerate(kin._CHAIN, start=1):
         lo, hi = kin.JOINT_LIMITS[index - 1]
-        nxt = kin._CHAIN[index][0] if index < 6 else (kin.TCP_OFFSET, 0.0, 0.0)
+        # link6 decor shell must stop well short of the TCP (grasp point):
+        # a shell spanning 0..TCP_OFFSET collides with the grasped object first
+        # and physically blocks the TCP from reaching the grasp pose.
+        nxt = kin._CHAIN[index][0] if index < 6 else (0.06, 0.0, 0.0)
         out.append(f'<body name="{arm}_link{index}" pos="{_fmt(pos)}" euler="{_fmt(euler)}">')
         out.append(f'<joint name="{arm}_joint{index}" type="hinge" axis="{_fmt(axis)}" '
                    f'range="{lo:.10g} {hi:.10g}"/>')
@@ -78,6 +81,9 @@ def _arm_xml(arm: str) -> str:
                            f'friction="1.5 0.01 0.002" solref="0.004 1" '
                            f'solimp="0.95 0.99 0.001" rgba="0.10 0.10 0.11 1"/>')
                 out.append('</body>')
+        # Do NOT close here: link bodies must stay open so the next link nests
+        # inside this one, forming the real serial chain (not base siblings).
+    for _ in kin._CHAIN:
         out.append('</body>')
     out.append('</body>')
     return "\n".join(out)
@@ -162,6 +168,22 @@ def build_scene_assets(objects_spec) -> dict[str, bytes]:
     return assets
 
 
+def _contact_excludes_xml() -> str:
+    # Disable intra-arm self-collision (decor geometries overlap by design and
+    # would otherwise jam the servos); finger pads start geometrically coincident
+    # at zero opening, so pad-pad contacts are excluded too (pad-object contacts
+    # stay live). Arm-vs-table / arm-vs-object contacts remain live.
+    out = ['<contact>']
+    for arm in kin.ARMS:
+        bodies = ([f"{arm}_base"] + [f"{arm}_link{i}" for i in range(1, 7)]
+                  + [f"{arm}_finger_{side}" for side in ("left", "right")])
+        for i, first in enumerate(bodies):
+            for second in bodies[i + 1:]:
+                out.append(f'<exclude body1="{first}" body2="{second}"/>')
+    out.append('</contact>')
+    return "\n".join(out)
+
+
 def build_scene_xml(task_family: str = "stack_blocks", objects_spec=(),
                     targets_spec: dict | None = None, equation: dict | None = None) -> str:
     """Build the full MJCF document for one episode layout."""
@@ -195,8 +217,8 @@ def build_scene_xml(task_family: str = "stack_blocks", objects_spec=(),
     parts = [
         '<mujoco model="zygos_arx5_dual_arm">',
         '<compiler angle="radian" coordinate="local"/>',
-        '<option timestep="0.002" gravity="0 0 -9.81"/>',
-        '<default><joint damping="0.4" armature="0.01"/>'
+        '<option timestep="0.002" gravity="0 0 -9.81" integrator="implicit"/>',
+        '<default><joint damping="0.4" armature="0.1"/>'
         '<geom condim="3" friction="0.9 0.01 0.002" solref="0.006 1"/></default>',
         '<asset>',
         '<texture name="tex_table" type="2d" builtin="checker" width="256" height="256" '
@@ -235,6 +257,7 @@ def build_scene_xml(task_family: str = "stack_blocks", objects_spec=(),
         *(_object_xml(spec) for spec in objects_spec),
         *(_arm_xml(arm) for arm in kin.ARMS),
         '</worldbody>',
+        _contact_excludes_xml(),
         _actuators_xml(),
         '</mujoco>',
     ]

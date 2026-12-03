@@ -46,6 +46,9 @@ CLOSE_STEPS = 40
 OPEN_STEPS = 60
 HOME_Q_TOL = 0.02
 STATIC_V_TOL = 0.01
+SERVO_TOL_RAD = 0.01
+MAX_SERVO_STEPS = 400
+MAX_HOME_STEPS = 600
 
 
 class MujocoTabletopDualArmBackend:
@@ -93,6 +96,9 @@ class MujocoTabletopDualArmBackend:
         self._finger_joints = {
             arm: [int(self.model.joint(f"{arm}_finger_{side}_joint").id)
                   for side in ("left", "right")] for arm in kin.ARMS}
+        self._arm_dofs = np.array([
+            int(self.model.jnt_dofadr[self.model.joint(f"{arm}_joint{i}").id])
+            for arm in kin.ARMS for i in range(1, 7)], dtype=int)
         self._link6_id = {arm: int(self.model.body(f"{arm}_link6").id) for arm in kin.ARMS}
         self._tcp_site = {arm: int(self.model.site(f"{arm}_tcp").id) for arm in kin.ARMS}
         self._body_ids = {oid: int(self.model.body(body_name_for(oid)).id) for oid in self.objects}
@@ -136,6 +142,9 @@ class MujocoTabletopDualArmBackend:
 
     def _step(self, n: int = 1) -> None:
         for _ in range(n):
+            # Industrial-standard gravity/Coriolis compensation on arm joints
+            # only; free bodies keep full real gravity (R-4 physics stays true).
+            self.data.qfrc_applied[self._arm_dofs] = self.data.qfrc_bias[self._arm_dofs]
             mujoco.mj_step(self.model, self.data)
             self.steps += 1
             self._maybe_record()
@@ -255,9 +264,11 @@ class MujocoTabletopDualArmBackend:
         else:
             return {"error": f"path must be line|direct, got {path!r}"}
         used = 0
+        converged = True
         for waypoint in waypoints:
             self._write_arm_ctrl(arm, waypoint)
-            for _ in range(N_SUBSTEPS):
+            waypoint_q = np.asarray(waypoint, dtype=float)
+            for _ in range(MAX_SERVO_STEPS):
                 self._step()
                 used += 1
                 witness = self._collision_witness(arm)
@@ -266,8 +277,17 @@ class MujocoTabletopDualArmBackend:
                             "witness": witness["witness"],
                             "final_dist_m": float(np.linalg.norm(target[:3, 3] - self._tcp(arm))),
                             "steps_used": used, "evidence_tier": "SENSOR_VERIFIED"}
+                if float(np.max(np.abs(self.q[arm] - waypoint_q))) < SERVO_TOL_RAD:
+                    break
+            else:
+                converged = False
+                break
         self._step(10)  # short settle so the reported TCP is the measured one
         dist = float(np.linalg.norm(target[:3, 3] - self._tcp(arm)))
+        if not converged:
+            return {"ok": False, "reason": "servo_not_converged", "collides": False,
+                    "final_dist_m": dist, "steps_used": used,
+                    "evidence_tier": "SENSOR_VERIFIED"}
         return {"ok": True, "final_dist_m": dist, "steps_used": used,
                 "evidence_tier": "SENSOR_VERIFIED"}
 
@@ -325,8 +345,13 @@ class MujocoTabletopDualArmBackend:
             return {"error": f"arm must be left|right|both, got {arm!r}"}
         for name in arms:
             self._write_arm_ctrl(name, HOME_Q)
-        self._step(HOME_STEPS)
-        return {"ok": True, "final_dist_m": 0.0, "steps_used": HOME_STEPS,
+        used = 0
+        for _ in range(MAX_HOME_STEPS):
+            self._step()
+            used += 1
+            if all(float(np.max(np.abs(self.q[name]))) < SERVO_TOL_RAD for name in arms):
+                break
+        return {"ok": True, "final_dist_m": 0.0, "steps_used": used,
                 "evidence_tier": "SENSOR_VERIFIED"}
 
     def _locate(self, d: dict):
@@ -354,8 +379,9 @@ class MujocoTabletopDualArmBackend:
         dist_center = float(np.linalg.norm(vec))
         if dist_center < 1e-9:
             return False
-        hit = mujoco.mj_ray(self.model, self.data, origin, vec / dist_center, None, True, -1)
-        dist = float(hit[0]) if isinstance(hit, tuple) else float(hit)
+        geomid = np.zeros(1, dtype=np.int32)
+        dist = float(mujoco.mj_ray(self.model, self.data, origin, vec / dist_center,
+                                   None, True, -1, geomid))
         return 0.0 <= dist < dist_center - 0.035
 
     def _back_project(self, d: dict):

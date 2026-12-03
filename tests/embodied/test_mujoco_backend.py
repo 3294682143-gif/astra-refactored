@@ -35,8 +35,15 @@ def _pick_place(backend, text, target):
     assert grasp["holding"], grasp
     _move(backend, [c[0], c[1], c[2] + 0.10])
     _move(backend, [target[0], target[1], target[2] + 0.10])
-    _move(backend, target)
+    # Real physics: the held block hangs below the TCP (its top face is at the
+    # grasp point), so moving the TCP all the way to `target` would press the
+    # block into the support and jam the servo. Approach with a small clearance
+    # and let gravity complete the placement on release.
+    _move(backend, [target[0], target[1], target[2] + 0.03])
     backend._set_gripper({"arm": "left", "cmd": "open"})
+    # Vertical retreat before any lateral travel: leaving at placement height
+    # would sweep the gripper through the already-placed stack (real contacts).
+    _move(backend, [target[0], target[1], target[2] + 0.12])
 
 
 def test_mjcf_fk_matches_kinematics_arx5_within_1mm():
@@ -108,7 +115,10 @@ def test_mujoco_rgb_and_depth_artifacts_valid():
     assert pixels.std() > 5.0  # not a black or blank frame
     world = np.load(io.BytesIO(backend.artifact("world_low.npz")))["world"]
     assert world.shape == (240, 320, 3)
-    assert abs(float(world[200, 160, 2]) - kin.TABLE_Z) < 0.06  # tabletop region
+    # Pixel (200,160) looks past the near table edge onto the floor (z~0), so the
+    # tabletop assertion uses the centre pixel, which provably hits the tabletop.
+    assert abs(float(world[120, 160, 2]) - kin.TABLE_Z) < 0.06  # tabletop region
+    assert abs(float(world[200, 160, 2])) < 0.06  # floor beyond the near edge
     backend.close()
 
 
