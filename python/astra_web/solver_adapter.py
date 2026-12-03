@@ -89,6 +89,13 @@ class SolverAdapter:
             agent_kwargs["observer"] = observer
         if "engine" in request:
             agent_kwargs["engine"] = request["engine"]
+        # Embodied routing (Stage 6.3): forward the optional Web run fields so a
+        # browser-originated embodied solve reaches ReasoningAgent(domain=...).
+        # Absent/None values preserve the original math-only behaviour.
+        for key in ("domain", "task_family", "seed"):
+            value = request.get(key)
+            if value is not None:
+                agent_kwargs[key] = value
         resume_checkpoint = request.get("resume_checkpoint")
         if agent_kwargs.get("engine") != "lite":
             mode = (

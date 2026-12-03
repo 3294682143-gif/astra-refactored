@@ -150,3 +150,70 @@ test("Gate2 session log chain is present on every embodied event", async () => {
     assert.match(String(event.data.__chain), /^[0-9a-f]{64}$/u);
   }
 });
+
+test("Stage1: executor sees last_verify digest and converges to finish (no verify-spin)", async () => {
+  const { ports } = portsFor({
+    executor: [
+      JSON.stringify({ action: "cell", code: "robo.home('both')" }),
+      JSON.stringify({ action: "verify" }),
+      JSON.stringify({ action: "finish", status: "success" }),
+    ],
+  });
+  const contexts: any[] = [];
+  const originalGenerate = ports.generate;
+  ports.generate = (request) => {
+    if (request.role === "executor") contexts.push(request.context);
+    return originalGenerate(request);
+  };
+  let verifyCalls = 0;
+  const originalVerify = ports.verifyScene;
+  ports.verifyScene = (input) => {
+    verifyCalls += 1;
+    return { ...(originalVerify(input) as any), backend_tier: "tier2_mujoco" };
+  };
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-last-verify", {}, ports);
+  assert.equal(result.status, "SOLVED");
+  // Exactly one model-issued verify plus the finish-time authoritative re-check.
+  assert.equal(verifyCalls, 2);
+  const last = contexts.at(-1)!;
+  assert.equal(last.last_verify.solved, true);
+  assert.deepEqual(last.last_verify.open_obligations, []);
+  assert.equal(last.last_verify.consecutive_verifies, 1);
+  assert.equal(result.backendTier, "tier2_mujoco");
+});
+
+test("Stage1: unparseable action is retried with feedback, then recovers", async () => {
+  const { ports } = portsFor({
+    executor: [
+      "garbage without json",
+      JSON.stringify({ action: "cell", code: "robo.home('both')" }),
+      JSON.stringify({ action: "finish" }),
+    ],
+  });
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-parse-retry", {}, ports);
+  assert.equal(result.status, "SOLVED");
+  const parseEvents = result.sessionLog.events().filter((event: any) => event.kind === "ACTION_PARSE_FAILED");
+  assert.equal(parseEvents.length, 1);
+  assert.equal(result.defects.some((defect) => defect.kind === "SANDBOX_POLICY_VIOLATION"), false);
+});
+
+test("Stage1: three unparseable replies fail closed without physical execution", async () => {
+  const { ports, calls } = portsFor({ executor: ["not json at all"] });
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-parse-dead", {}, ports);
+  assert.equal(result.status, "WITHHELD");
+  assert.equal(calls.cells, 0);
+  assert.equal(result.sessionLog.events().filter((event: any) => event.kind === "ACTION_PARSE_FAILED").length, 3);
+  assert.ok(result.defects.some((defect) => defect.kind === "SANDBOX_POLICY_VIOLATION"));
+});
+
+test("Stage1: fenced JSON and literal newlines inside cell code are tolerated", async () => {
+  const fenced = "```json\n" + JSON.stringify({ action: "cell", code: "robo.home('both')" }) + "\n```\n接下来继续执行";
+  const literalNewline = '{"action":"cell","code":"a = 1\nb = 2\nrobo.home(\'both\')"}';
+  const { ports, calls } = portsFor({
+    executor: [fenced, literalNewline, JSON.stringify({ action: "finish" })],
+  });
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-parse-tolerant", {}, ports);
+  assert.equal(result.status, "SOLVED");
+  assert.equal(calls.cells, 2);
+  assert.equal(result.sessionLog.events().filter((event: any) => event.kind === "ACTION_PARSE_FAILED").length, 0);
+});

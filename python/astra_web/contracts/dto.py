@@ -147,6 +147,10 @@ class RunRequestDto(BaseModel):
 
     problem: LongText
     engine: Literal["ts"] = "ts"
+    # Optional embodied routing (Stage 6.3): absent fields keep the math default.
+    domain: Literal["math", "embodied"] | None = None
+    task_family: str | None = Field(default=None, max_length=64)
+    seed: Annotated[int, Field(ge=0, le=100000)] | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     idempotency_key: IdempotencyKey | None = None
     max_model_calls: Annotated[int, Field(ge=0, le=256)] = DEFAULT_BUDGET["max_model_calls"]

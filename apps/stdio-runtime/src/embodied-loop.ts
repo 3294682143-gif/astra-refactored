@@ -33,13 +33,15 @@ export interface EmbodiedPorts {
   precheck(input: unknown): Promise<unknown> | unknown;
   executeCell(input: { sessionId: string; code: string; taskFamily?: string; seed?: number }): Promise<unknown> | unknown;
   verifyScene(input: { sessionId: string; obligationIds?: readonly string[] }): Promise<unknown> | unknown;
-  distillSkill(input: { sessionId: string; taskFamily: string; skillName: string }): Promise<unknown> | unknown;
+  distillSkill(input: { sessionId: string; taskFamily: string; skillName: string; provenance?: string }): Promise<unknown> | unknown;
 }
 
 export interface EmbodiedLoopOptions {
   budget?: Partial<EmbodiedBudgetPolicy>;
   maxR0Revisions?: number;
   distillOnSuccess?: boolean;
+  distillSkillName?: string;
+  distillProvenance?: string;
   taskFamily?: string;
   seed?: number;
 }
@@ -109,6 +111,7 @@ export interface EmbodiedRunResult {
   readonly prechecks: number;
   readonly r0Revisions: number;
   readonly outcomeUnknown: boolean;
+  readonly backendTier: string | null;
   readonly sessionLog: SessionLog;
 }
 
@@ -123,15 +126,83 @@ interface ExecutorAction {
   summary?: string;
 }
 
-function parseAction(text: string): ExecutorAction | null {
-  const match = text.match(/\{[\s\S]*\}/u);
-  if (!match) return null;
-  try {
-    const parsed = JSON.parse(match[0]) as ExecutorAction;
-    return typeof parsed.action === "string" ? parsed : null;
-  } catch {
-    return null;
+function extractFirstJsonObject(text: string): string | null {
+  const start = text.indexOf("{");
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
   }
+  return null;
+}
+
+function sanitizeJsonControlChars(candidate: string): string {
+  // DeepSeek-style replies may pretty-print JSON with literal newlines inside
+  // string values (invalid JSON). Normalize control chars ONLY inside string
+  // literals, mirroring Python json.loads(strict=False); nothing is executed.
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (const ch of candidate) {
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === "\\") {
+        out += ch;
+        escaped = true;
+      } else if (ch === '"') {
+        out += ch;
+        inString = false;
+      } else if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else out += ch;
+      continue;
+    }
+    out += ch;
+    if (ch === '"') inString = true;
+  }
+  return out;
+}
+
+function parseAction(text: string): ExecutorAction | null {
+  // Tolerant action parsing kept in lock-step with the Python executor:
+  // widest {..} slice first, then the first BALANCED JSON object (markdown
+  // fences / trailing prose tolerated), with literal-control-char sanitize.
+  if (typeof text !== "string") return null;
+  const start = text.indexOf("{");
+  if (start < 0) return null;
+  const end = text.lastIndexOf("}");
+  const candidates: string[] = [];
+  if (end > start) candidates.push(text.slice(start, end + 1));
+  const first = extractFirstJsonObject(text);
+  if (first !== null && !candidates.includes(first)) candidates.push(first);
+  for (const candidate of candidates) {
+    for (const chunk of [candidate, sanitizeJsonControlChars(candidate)]) {
+      try {
+        const parsed = JSON.parse(chunk) as ExecutorAction;
+        if (parsed && typeof parsed.action === "string") return parsed;
+      } catch {
+        // try the next representation
+      }
+    }
+  }
+  return null;
 }
 
 function openObligationsOf(verification: any): string[] {
@@ -201,7 +272,7 @@ export async function runEmbodiedAgentLoop(
     if (!issues) break;
     if (r0Revisions >= maxRevisions) {
       sessionLog.append("FINAL", { status: "WITHHELD", reason: "R0 safety issues unresolved" });
-      return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, sessionLog };
+      return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, backendTier: null, sessionLog };
     }
     r0Revisions += 1;
     contract = { ...contract, instruction: `${problem} (R0 revision ${r0Revisions}: apply the safety corrections)` };
@@ -224,27 +295,65 @@ export async function runEmbodiedAgentLoop(
 
   let verification: any = null;
   let finalStatus: "SOLVED" | "WITHHELD" | null = null;
-  const executorPrompt = (observations: unknown[]) =>
+  const executorPrompt = (observations: unknown[], lastVerify: unknown) =>
     `Task: ${problem}\n${layoutContract}\nObligations: ${EMBODIED_OBLIGATION.join(",")}\n` +
     `Budget: cells ${cells}/${budget.maxCells}, prechecks ${prechecks}/${budget.maxPrechecks}\n` +
     `Recent observations: ${JSON.stringify(observations.slice(-4))}\n` +
-    `Answer with one JSON action: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved", ...}. ` +
+    `Last verify digest: ${JSON.stringify(lastVerify)}\n` +
+    `Answer with one JSON action per turn — a SINGLE compact JSON object, no markdown fences, no prose: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved", ...}. ` +
+    `Keep each cell's code under 1200 characters (split long tasks across multiple cells). ` +
+    `set_gripper takes arm='left'|'right' only; home takes 'left'|'right'|'both'. ` +
+    `If lastVerify.solved is true and lastVerify.open_obligations is empty, DO NOT call verify again — ` +
+    `immediately output {"action":"finish","status":"success"}. ` +
+    `If two consecutive verify calls still return open obligations, issue a repair cell or precheck ` +
+    `that changes a physical variable instead of repeating verify. ` +
+    `Real-physics routine: open the gripper before approaching; approach via a waypoint 10 cm above ` +
+    `the target; for placement hover 3 cm above the target then open to release; after release ` +
+    `retreat vertically 10 cm before any lateral motion; if a line path stalls, retry path='direct'. ` +
     `Use pitch=45 for grasp/place/transit. Repair attempts must carry repair:{witness, changedVariables[]}.`;
 
   const observations: unknown[] = [];
   const maxTurns = budget.maxCells + budget.maxPrechecks + 12;
   let turns = 0;
+  let consecutiveVerifies = 0;
+  let parseFailures = 0;
+  let backendTier: string | null = null;
   while (finalStatus === null && cells <= budget.maxCells && turns < maxTurns) {
     turns += 1;
+    // Read-only verify digest (kept in lock-step with the Python executor): the
+    // model sees solved/open obligations and its own verify-spin count so it can
+    // converge to finish; the host never auto-finishes on its behalf (R-4).
+    const lastVerify = verification
+      ? {
+          solved: verification?.judge?.solved === true,
+          open_obligations: openObligationsOf(verification),
+          consecutive_verifies: consecutiveVerifies,
+        }
+      : null;
     const proposal = await ports.generate({
       role: "executor",
-      prompt: executorPrompt(observations),
-      context: { contract, layoutContract, plan: planText, initialScene, cells, prechecks },
+      prompt: executorPrompt(observations, lastVerify),
+      context: { contract, layoutContract, plan: planText, initialScene, cells, prechecks, last_verify: lastVerify },
     });
     const action = parseAction(proposal.text);
     if (action === null) {
-      defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: "unparseable executor action" });
-      break;
+      // Real VLMs occasionally emit truncated/unparseable JSON: feed the failure
+      // back for a bounded retry instead of aborting on one malformed turn.
+      // Still fail-closed after 3 strikes.
+      parseFailures += 1;
+      sessionLog.append("ACTION_PARSE_FAILED", {
+        attempt: parseFailures,
+        head: String(proposal.text ?? "").slice(0, 400),
+      });
+      observations.push({
+        error: "unparseable_action",
+        hint: "Your previous reply could not be parsed. Output ONE compact JSON action only (no fences/prose); keep cell code under 1200 chars.",
+      });
+      if (parseFailures >= 3) {
+        defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: "unparseable executor action (3 attempts)" });
+        break;
+      }
+      continue;
     }
     if (action.repair) {
       const verdict = validateEmbodiedMonotonicRepair(defects, [], action.repair);
@@ -295,6 +404,8 @@ export async function runEmbodiedAgentLoop(
         ...(options.seed !== undefined ? { seed: options.seed } : {}),
       });
       cells += 1;
+      consecutiveVerifies = 0;
+      if (typeof result?.backend_tier === "string") backendTier = result.backend_tier;
       observations.push(result);
       sessionLog.append("PYTHON_CELL", {
         cellIndex: cells,
@@ -324,11 +435,13 @@ export async function runEmbodiedAgentLoop(
     }
     if (action.action === "verify") {
       verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
+      consecutiveVerifies += 1;
       observations.push(verification);
       continue;
     }
     if (action.action === "finish") {
       verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
+      if (typeof verification?.backend_tier === "string") backendTier = verification.backend_tier;
       const open = openObligationsOf(verification);
       if (open.length === 0 && verification?.judge?.solved === true) {
         finalStatus = "SOLVED";
@@ -352,8 +465,13 @@ export async function runEmbodiedAgentLoop(
   const open = verification ? openObligationsOf(verification) : [...EMBODIED_OBLIGATION];
   if (finalStatus === "SOLVED" && options.distillOnSuccess) {
     const taskFamily = options.taskFamily ?? contract.goalKind.toLowerCase();
-    const skillName = `${taskFamily.replace(/[^A-Za-z0-9_-]/gu, "_")}_rsi`;
-    const distilled: any = await ports.distillSkill({ sessionId, taskFamily, skillName });
+    const skillName = options.distillSkillName ?? `${taskFamily.replace(/[^A-Za-z0-9_-]/gu, "_")}_rsi`;
+    const distilled: any = await ports.distillSkill({
+      sessionId,
+      taskFamily,
+      skillName,
+      ...(options.distillProvenance ? { provenance: options.distillProvenance } : {}),
+    });
     sessionLog.append("RSI_DISTILL", { admitted: distilled?.admitted === true, skill: distilled?.skill_sha256 ?? null });
   }
   const status: "SOLVED" | "WITHHELD" = finalStatus === "SOLVED" && open.length === 0 ? "SOLVED" : "WITHHELD";
@@ -367,6 +485,7 @@ export async function runEmbodiedAgentLoop(
     prechecks,
     r0Revisions,
     outcomeUnknown,
+    backendTier,
     sessionLog,
   };
 }

@@ -40,6 +40,7 @@ export const SESSION_LOG_KIND = [
   "KINEMATIC_CHECK",
   "MOTION_RECEIPT",
   "RSI_DISTILL",
+  "ACTION_PARSE_FAILED",
 ] as const;
 export type SessionLogKind = (typeof SESSION_LOG_KIND)[number];
 
