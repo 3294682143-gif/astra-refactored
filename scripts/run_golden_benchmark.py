@@ -90,10 +90,43 @@ assert robo.move_to(target, arm=arm, pitch=45, path='direct').ok
 robo.set_gripper(arm, 'open')
 """
 
+# Tier-2 real-physics variant (Stage 6.4): the held object hangs below the TCP,
+# so placing directly at the target presses it into the support and jams the
+# servo. Hover just above the target, release (gravity completes the drop), then
+# retreat vertically before any lateral motion (protects the placed stack).
+# The second locate re-grounds at the approach pose: rolling objects (peg) or
+# settle drift invalidate stale grasp coordinates on a real rigid-body scene.
+# Tier-1 keeps the direct template above: its objects freeze at the release TCP,
+# so a hover release would be judged off-target (TARGET_TOL=0.015).
+PICK_PLACE_TEMPLATE_TIER2 = """
+loc = robo.locate({text!r})
+assert loc.found, 'cannot locate ' + {text!r}
+c = list(loc.center_xyz)
+above = [c[0], c[1], c[2] + 0.10]
+over = [{tx!r}, {ty!r}, {tz!r} + 0.10]
+hover = [{tx!r}, {ty!r}, {tz!r} + 0.03]
+retreat = [{tx!r}, {ty!r}, {tz!r} + 0.12]
+arm = {arm!r}
+assert robo.move_to(above, arm=arm, pitch=45, path='direct').ok
+loc = robo.locate({text!r})
+assert loc.found, 'object moved before grasp: ' + {text!r}
+c = list(loc.center_xyz)
+above = [c[0], c[1], c[2] + 0.10]
+assert robo.move_to(c, arm=arm, pitch=45, path='direct').ok
+g = robo.set_gripper(arm, 'close')
+assert g.holding, 'grasp failed for ' + {text!r}
+assert robo.move_to(above, arm=arm, pitch=45, path='direct').ok
+assert robo.move_to(over, arm=arm, pitch=45, path='direct').ok
+assert robo.move_to(hover, arm=arm, pitch=45, path='direct').ok
+robo.set_gripper(arm, 'open')
+assert robo.move_to(retreat, arm=arm, pitch=45, path='direct').ok
+"""
 
-def _pick_place_cell(text: str, target_xyz, *, arm: str) -> str:
+
+def _pick_place_cell(text: str, target_xyz, *, arm: str, backend_kind: str = "cpu") -> str:
     tx, ty, tz = float(target_xyz[0]), float(target_xyz[1]), float(target_xyz[2])
-    return PICK_PLACE_TEMPLATE.format(text=text, tx=tx, ty=ty, tz=tz, arm=arm)
+    template = PICK_PLACE_TEMPLATE_TIER2 if backend_kind == "mujoco" else PICK_PLACE_TEMPLATE
+    return template.format(text=text, tx=tx, ty=ty, tz=tz, arm=arm)
 
 
 def _arm_for(task_family: str, target_xyz) -> str:
@@ -102,13 +135,15 @@ def _arm_for(task_family: str, target_xyz) -> str:
     return "right" if float(target_xyz[0]) > 0.02 else "left"
 
 
-def _scripted_actions(task_family: str, backend: CpuTabletopDualArmBackend) -> list[str]:
+def _scripted_actions(task_family: str, backend: CpuTabletopDualArmBackend,
+                      backend_kind: str = "cpu") -> list[str]:
     """Build the deterministic cell sequence for one task.
 
     Uses the same seed-initialised backend the executor's MCP service will
     construct internally (mcp_server.py creates it from task_family+seed), so
     the literal target coordinates written into the cells match what the
-    executor's environment will judge.
+    executor's environment will judge.  The CPU probe remains the coordinate
+    source for BOTH tiers because the Tier-2 backend reuses the Tier-1 layout.
     """
     if task_family == "solve_equation":
         assert backend.equation is not None, "solve_equation backend must carry an equation"
@@ -118,7 +153,8 @@ def _scripted_actions(task_family: str, backend: CpuTabletopDualArmBackend) -> l
         order = FAMILY_ORDER[task_family]
 
     cells = [_pick_place_cell(text, backend.targets[text].xyz,
-                              arm=_arm_for(task_family, backend.targets[text].xyz))
+                              arm=_arm_for(task_family, backend.targets[text].xyz),
+                              backend_kind=backend_kind)
              for text in order]
     actions = [json.dumps({"action": "cell", "code": code}) for code in cells]
     actions.append(json.dumps({"action": "cell", "code": "robo.home('both')"}))
@@ -127,7 +163,7 @@ def _scripted_actions(task_family: str, backend: CpuTabletopDualArmBackend) -> l
     return actions
 
 
-def run_task(record: dict) -> dict:
+def run_task(record: dict, backend_kind: str = "cpu") -> dict:
     task_family = record["task_family"]
     seed = int(record["seed"])
     instruction = record["instruction"]
@@ -137,9 +173,13 @@ def run_task(record: dict) -> dict:
     # closed and never stepped, so it does not affect the executor's session.
     probe = CpuTabletopDualArmBackend(task_family, seed=seed, instruction=instruction)
 
-    script = _scripted_actions(task_family, probe)
+    from python.astra_embodied.mcp_server import ZygosEmbodiedMcpService
+
+    script = _scripted_actions(task_family, probe, backend_kind)
     planner = ScriptedPlanner(script)
-    executor = EmbodiedExecutor(planner=planner, r0_enabled=False,
+    executor = EmbodiedExecutor(planner=planner,
+                                service=ZygosEmbodiedMcpService(backend_kind=backend_kind),
+                                r0_enabled=False,
                                 dag_verify_enabled=True, rsi_reuse=False)
     result = executor.solve(instruction,
                             session_id=f"golden:{task_id}",
@@ -149,6 +189,7 @@ def run_task(record: dict) -> dict:
         "task_id": task_id,
         "task_family": task_family,
         "seed": seed,
+        "backend_tier": result.backend_tier,
         "arms_homed": result.arms_homed,
         "planner_calls": len(planner.roles),
         "images_returned": result.images_returned,
@@ -161,9 +202,16 @@ def run_task(record: dict) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", help="run a single task_id instead of all 18")
-    parser.add_argument("--out-dir", default=str(ROOT / "python" / "astra_web" / "golden_benchmark"),
-                        help="output directory (default: python/astra_web/golden_benchmark)")
+    parser.add_argument("--backend", choices=("cpu", "mujoco"), default="cpu",
+                        help="simulation backend: Tier-1 cpu (default) or Tier-2 mujoco")
+    parser.add_argument("--out-dir", default=None,
+                        help="output directory (default: golden_benchmark for cpu, "
+                             "golden_benchmark/tier2_mujoco for mujoco; the Tier-1 baseline "
+                             "artifacts are never overwritten by a Tier-2 sweep)")
     args = parser.parse_args()
+    if args.out_dir is None:
+        args.out_dir = str(ROOT / "python" / "astra_web" / "golden_benchmark"
+                           / ("tier2_mujoco" if args.backend == "mujoco" else "."))
 
     golden = eval_exporter.load_golden_dataset(ROOT / "datasets" / "embodied_benchmark_v1.jsonl")
     if args.task:
@@ -174,7 +222,7 @@ def main() -> int:
 
     runs = []
     for record in golden:
-        summary = run_task(record)
+        summary = run_task(record, args.backend)
         runs.append(summary)
         flag = "OK" if summary["status"] == "SOLVED" else "!!"
         print(f"[{flag}] {summary['task_id']:26s} {summary['task_family']:16s} "
@@ -195,11 +243,13 @@ def main() -> int:
     with (out_dir / "golden_runs.jsonl").open("w", encoding="utf-8") as handle:
         for r in runs:
             handle.write(json.dumps(r, ensure_ascii=False) + "\n")
+    tier_label = ("Tier-2 MuJoCo rigid-body physics" if args.backend == "mujoco"
+                  else "Tier-1 CPU simulation")
     (out_dir / "golden_summary.json").write_text(
-        json.dumps({"method": "controlled-policy replay on Tier-1 CPU simulation (no live LLM); "
+        json.dumps({"method": f"controlled-policy replay on {tier_label} (no live LLM); "
                               "NOT a natural-language agent evaluation - see script docstring "
                               "for the evaluation boundary",
-                    "metrics": metrics, "runs": runs},
+                    "backend": args.backend, "metrics": metrics, "runs": runs},
                    ensure_ascii=False, indent=2),
         encoding="utf-8")
 

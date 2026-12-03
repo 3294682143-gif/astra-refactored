@@ -1,0 +1,83 @@
+{
+  "dataset": "datasets/embodied_benchmark_v1.jsonl (18 tasks, 6 families, controlled-policy replay, no live LLM)",
+  "tier1_cpu": {
+    "solved": 18,
+    "total": 18,
+    "success_rate": 1.0,
+    "by_family": {
+      "align_blocks": {
+        "runs": 3,
+        "solved": 3,
+        "withheld": 0
+      },
+      "insert_peg_slot": {
+        "runs": 3,
+        "solved": 3,
+        "withheld": 0
+      },
+      "organize_table": {
+        "runs": 3,
+        "solved": 3,
+        "withheld": 0
+      },
+      "stack_blocks": {
+        "runs": 3,
+        "solved": 3,
+        "withheld": 0
+      },
+      "solve_equation": {
+        "runs": 3,
+        "solved": 3,
+        "withheld": 0
+      },
+      "count_and_sort": {
+        "runs": 3,
+        "solved": 3,
+        "withheld": 0
+      }
+    }
+  },
+  "tier2_mujoco": {
+    "solved": 11,
+    "total": 18,
+    "success_rate": 0.6111111111111112,
+    "by_family": {
+      "align_blocks": {
+        "runs": 3,
+        "solved": 2,
+        "withheld": 1
+      },
+      "insert_peg_slot": {
+        "runs": 3,
+        "solved": 3,
+        "withheld": 0
+      },
+      "organize_table": {
+        "runs": 3,
+        "solved": 0,
+        "withheld": 3
+      },
+      "stack_blocks": {
+        "runs": 3,
+        "solved": 3,
+        "withheld": 0
+      },
+      "solve_equation": {
+        "runs": 3,
+        "solved": 3,
+        "withheld": 0
+      },
+      "count_and_sort": {
+        "runs": 3,
+        "solved": 0,
+        "withheld": 3
+      }
+    }
+  },
+  "physical_boundary_notes": {
+    "count_and_sort": "target row pitch 0.03 m < block width 0.04 m: placements geometrically overlap; Tier-2 correctly WITHHELD instead of faking success (contact snapshots: obj_digit_3 <-> obj_digit_5 and finger pads).",
+    "organize_table": "0.05 m target pitch vs open-gripper footprint: held block/pads contact already-placed neighbours (contact: obj_supply_1 <-> right_finger_left_pad), servo physically blocked (no arm-collision witness).",
+    "align_blocks_A3_s29": "residual placement deviation on a dense row seed under real rigid-body settling.",
+    "improvement": "second locate at the approach pose fixed rolling-peg grasps: insert_peg_slot 2/3 -> 3/3 with the 0.03 m hover release."
+  }
+}
