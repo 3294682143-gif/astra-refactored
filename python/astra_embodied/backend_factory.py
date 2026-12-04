@@ -15,9 +15,9 @@ import os
 from .backend import Backend
 from .sim_backend_cpu import CpuTabletopDualArmBackend
 
-BACKEND_MODES = ("cpu", "mujoco", "auto")
+BACKEND_MODES = ("cpu", "mujoco", "libero", "auto")
 BACKEND_ENV_VAR = "ASTRA_EMBODIED_BACKEND"
-BACKEND_TIERS = {"cpu": "tier1_cpu", "mujoco": "tier2_mujoco"}
+BACKEND_TIERS = {"cpu": "tier1_cpu", "mujoco": "tier2_mujoco", "libero": "tier2_libero_mujoco"}
 
 
 class BackendUnavailableError(RuntimeError):
@@ -47,6 +47,21 @@ def _load_mujoco_backend_class():
     return MujocoTabletopDualArmBackend
 
 
+def libero_available() -> bool:
+    """Whether PyRUA-Lean + the RPent LIBERO stack import in THIS interpreter.
+
+    The LIBERO backend runs ONLY inside the RPent virtual environment (its
+    simulator dependencies live there).  Any other environment must fail closed
+    instead of silently downgrading to a different simulator.
+    """
+    try:
+        import robosuite  # noqa: F401
+        import pyrualean  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def create_backend(task_family: str = "stack_blocks", *, seed: int = 0,
                    backend: str | None = None, record_video: bool = False,
                    **kwargs) -> Backend:
@@ -58,7 +73,20 @@ def create_backend(task_family: str = "stack_blocks", *, seed: int = 0,
     kind = resolve_backend_kind(backend)
     if kind == "auto":
         kind = "mujoco" if mujoco_available() else "cpu"
-    if kind == "mujoco":
+    if kind == "libero":
+        if not libero_available():
+            raise BackendUnavailableError(
+                "backend 'libero' requested but PyRUA-Lean/RPent are not importable. "
+                "Run inside the RPent virtual environment (RPent/.venv) with "
+                "LIBERO_TYPE=pro ROBOT_PLATFORM=LIBERO MUJOCO_GL=osmesa set."
+            )
+        from .sim_backend_libero import LiberoSimulationBackend
+
+        # task_family may be "libero_object_swap" or "libero_object_swap:task1".
+        suite, _, task_part = task_family.partition(":task")
+        task_index = int(task_part) if task_part else 1
+        instance = LiberoSimulationBackend(suite=suite, task=task_index, seed=seed, **kwargs)
+    elif kind == "mujoco":
         try:
             backend_cls = _load_mujoco_backend_class()
         except ImportError as exc:
@@ -75,4 +103,4 @@ def create_backend(task_family: str = "stack_blocks", *, seed: int = 0,
 
 
 __all__ = ["BACKEND_ENV_VAR", "BACKEND_MODES", "BACKEND_TIERS", "BackendUnavailableError",
-           "create_backend", "mujoco_available", "resolve_backend_kind"]
+           "create_backend", "libero_available", "mujoco_available", "resolve_backend_kind"]

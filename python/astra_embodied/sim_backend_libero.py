@@ -96,8 +96,11 @@ class LiberoSimulationBackend:
         if name is None:
             return {"found": False, "candidates": [], "text": d.get("text")}
         obj = self.objects[name]
+        # LIBERO's tall bottles slip when grasped at the cap: report the body
+        # centre of mass as the grasp reference (verified by the solved demo),
+        # not the top-face centre used by the small tabletop blocks.
         return {"found": True, "text": d.get("text"), "candidates": [name],
-                "center_xyz": [float(obj.xyz[0]), float(obj.xyz[1]), float(obj.xyz[2] + obj.height / 2)],
+                "center_xyz": [float(obj.xyz[0]), float(obj.xyz[1]), float(obj.xyz[2])],
                 "grasp_yaw": 0.0, "ambiguous": False, "occluded": False}
 
     def _verify_holding(self) -> None:
@@ -153,8 +156,15 @@ class LiberoSimulationBackend:
         cmd = d.get("cmd", "open")
         close = cmd == "close"
         self._grip_closed = close
-        self._rpent.execute_tool("set_gripper", {"gripper": 1.0 if close else -1.0,
-                                                 "steps": int(d.get("steps", 10))})
+        if close:
+            self._rpent.execute_tool("set_gripper", {"gripper": 1.0,
+                                                     "steps": int(d.get("steps", 10))})
+        else:
+            # open == release: use RPent's release primitive (open AND hold so
+            # the object actually drops and settles, matching the solved demo).
+            self._rpent.execute_tool("release", {"max_steps": 30})
+            self.holding = None
+            self._grasp_obj_initial = None
         self._sync_objects()
         holding = None
         width = 0.0
@@ -174,8 +184,18 @@ class LiberoSimulationBackend:
                 "holding": holding, "width_m": width, "evidence_tier": "SENSOR_VERIFIED"}
 
     def _home(self, d: dict):
-        self._move_to({"xyz": [float(v) for v in self._home_eef], "gripper": -1.0})
-        return {"ok": True, "final_dist_m": 0.0, "steps_used": 0, "evidence_tier": "SENSOR_VERIFIED"}
+        # move_to rejects x/y traversals longer than 0.30 m (the home pose is
+        # 0.33 m away from the basket): split the return into <=0.25 m segments.
+        current = self._eef()
+        target = np.asarray(self._home_eef, dtype=float)
+        distance = float(np.linalg.norm(target - current))
+        segments = max(1, int(np.ceil(distance / 0.25)))
+        for i in range(1, segments + 1):
+            waypoint = current + (target - current) * (i / segments)
+            self._move_to({"xyz": [float(v) for v in waypoint], "max_steps": 150})
+        dist = float(np.linalg.norm(self._eef() - target))
+        return {"ok": dist < 0.06, "final_dist_m": dist, "steps_used": 0,
+                "evidence_tier": "SENSOR_VERIFIED"}
 
     def _release(self, d: dict):
         self._rpent.execute_tool("release", {"max_steps": int(d.get("max_steps", 30))})
