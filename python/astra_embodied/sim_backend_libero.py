@@ -51,6 +51,8 @@ class LiberoSimulationBackend:
         self.holding = None
         self.terminated = False
         self._home_eef = None
+        self._grasp_obj_initial = None
+        self._grip_closed = False
         self._sync_objects()
         self._home_eef = self._eef().copy()
         self.steps = 0
@@ -98,8 +100,38 @@ class LiberoSimulationBackend:
                 "center_xyz": [float(obj.xyz[0]), float(obj.xyz[1]), float(obj.xyz[2] + obj.height / 2)],
                 "grasp_yaw": 0.0, "ambiguous": False, "occluded": False}
 
+    def _verify_holding(self) -> None:
+        """Drop the holding flag when the object did not physically follow.
+
+        R-4: holding is only credible when the grasped object actually moved
+        with the gripper (lift follow or carried translation), never guessed
+        from proximity alone.
+        """
+        if not self.holding:
+            return
+        obj = self.objects.get(self.holding)
+        if obj is None:
+            self.holding = None
+            self._grasp_obj_initial = None
+            return
+        eef = self._eef()
+        dist = float(np.linalg.norm(obj.xyz - eef))
+        if dist > 0.12:
+            self.holding = None
+            self._grasp_obj_initial = None
+            return
+        if self._grasp_obj_initial is not None:
+            lifted = float(eef[2] - self._grasp_obj_initial[2]) > 0.04
+            obj_rose = float(obj.xyz[2] - self._grasp_obj_initial[2]) > 0.02
+            if lifted and not obj_rose:
+                self.holding = None
+                self._grasp_obj_initial = None
+
     def _move_to(self, d: dict):
-        gripper = 1.0 if (self.holding or float(d.get("gripper", -1.0)) > 0) else -1.0
+        # Grip state is a deliberate actuator command, NOT the holding heuristic:
+        # once closed it stays closed for the whole carry, so a heuristic holding
+        # misjudgement can never open the gripper mid-transit and drop the object.
+        gripper = 1.0 if self._grip_closed else -1.0
         out = self._rpent.execute_tool("move_to", {
             "xyz": [float(v) for v in d["xyz"]], "gripper": gripper,
             "step_clip": float(d.get("step_clip", 0.02)), "max_steps": int(d.get("max_steps", 100)),
@@ -111,6 +143,7 @@ class LiberoSimulationBackend:
             if isinstance(inner, dict):
                 payload = inner
         self._sync_objects()
+        self._verify_holding()
         dist = float(payload.get("final_dist_m", 0.0)) if isinstance(payload, dict) else 0.0
         return {"ok": dist < 0.03, "final_dist_m": dist,
                 "steps_used": int(payload.get("steps_used", 0)) if isinstance(payload, dict) else 0,
@@ -119,6 +152,7 @@ class LiberoSimulationBackend:
     def _set_gripper(self, d: dict):
         cmd = d.get("cmd", "open")
         close = cmd == "close"
+        self._grip_closed = close
         self._rpent.execute_tool("set_gripper", {"gripper": 1.0 if close else -1.0,
                                                  "steps": int(d.get("steps", 10))})
         self._sync_objects()
@@ -134,6 +168,7 @@ class LiberoSimulationBackend:
             holding = best
             if best:
                 width = float(self.objects[best].size)
+                self._grasp_obj_initial = self.objects[best].xyz.copy()
         self.holding = holding
         return {"opening": float(d.get("opening", 0.0)) if not close else 0.44,
                 "holding": holding, "width_m": width, "evidence_tier": "SENSOR_VERIFIED"}
@@ -145,6 +180,8 @@ class LiberoSimulationBackend:
     def _release(self, d: dict):
         self._rpent.execute_tool("release", {"max_steps": int(d.get("max_steps", 30))})
         self.holding = None
+        self._grasp_obj_initial = None
+        self._grip_closed = False
         self._sync_objects()
         return {"ok": True}
 
@@ -153,6 +190,11 @@ class LiberoSimulationBackend:
             return self._locate(input_dict)
         if name == "move_to":
             return self._move_to(input_dict)
+        if name == "move_pose":
+            out = self._rpent.execute_tool("move_pose", input_dict)
+            self._sync_objects()
+            self._verify_holding()
+            return getattr(out, "result", out)
         if name == "set_gripper":
             return self._set_gripper(input_dict)
         if name == "home":
