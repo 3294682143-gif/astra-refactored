@@ -119,12 +119,17 @@ class HuaweiMaasClient:
             raise RequestNotDispatched()
 
         # OpenAI-compatible body: no thinking_mode field.
+        # stream_options.include_usage asks the provider for a terminal usage
+        # chunk (standard OpenAI streaming extension; it changes NO generation
+        # semantics).  Without it MaaS returned no usage at all and the token
+        # ledger read total_tokens=0 even though calls were billed.
         payload = {
             "model": self.model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         response = None
         started = time.monotonic()
