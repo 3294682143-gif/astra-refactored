@@ -112,6 +112,69 @@ _CANDIDATE_PHASES = ("R2", "R4", "REPAIR", "CONSENSUS")
 _HOST_SOLVE_ID = "host-2"
 _HOST_STOP_ID = "host-3"
 _PROFILE_ID = "math-agent-preview-v2"
+
+
+class HostDomainPolicy:
+    """Symmetric Host-side domain guard; no model or physical bypass is allowed."""
+    domain = "math"
+    is_embodied = False
+
+    def bind_identity(self, host, params: dict) -> dict:
+        if params.get("sessionId") != host.session_id or "session_id" in params:
+            _fail()
+        if host.remaining_ms() <= _MIN_REMAINING_MS:
+            _fail("DEADLINE_EXCEEDED")
+        bound = dict(params)
+        bound["sessionId"] = host.session_id
+        bound["problemHash"] = host.problem_hash
+        return bound
+
+    def embodied_receipts(self, method: str, result: dict) -> list[dict]:
+        _fail("ILLEGAL_TRANSITION")
+
+
+class MathHostPolicy(HostDomainPolicy):
+    domain = "math"
+
+
+class EmbodiedHostPolicy(HostDomainPolicy):
+    domain = "embodied"
+    is_embodied = True
+
+    def embodied_receipts(self, method: str, result: dict) -> list[dict]:
+        """Project trusted RPC results without inventing evidence or success."""
+        if not isinstance(result, dict):
+            return [{"action": method, "outcome": "ERROR", "evidenceTier": None}]
+        failed = bool(result.get("isError") or result.get("error"))
+        outcome = result.get("outcome")
+        nested = result.get("verification")
+        if isinstance(nested, dict) and nested.get("outcome") == "OUTCOME_UNKNOWN":
+            outcome = "OUTCOME_UNKNOWN"
+        if outcome == "OUTCOME_UNKNOWN":
+            receipt_outcome = "UNKNOWN"
+        elif failed:
+            receipt_outcome = "ERROR"
+        elif method == "embodied.cell_execute" and (result.get("exception") or result.get("refused")):
+            receipt_outcome = "ERROR"
+        elif outcome in ("COMPLETE", "ERROR"):
+            receipt_outcome = outcome
+        else:
+            receipt_outcome = "COMPLETE"
+        evidence = result.get("evidence_tier")
+        if evidence not in ("SENSOR_VERIFIED", "EXACT_KINEMATIC", "EXACT_FOR_INPUT"):
+            evidence = None
+        solved = None
+        if method == "embodied.try_rsi_reuse" and isinstance(result.get("verification"), dict):
+            solved = result["solved"] is True
+        backend_tier = result.get("backend_tier")
+        return [{
+            "action": method,
+            "backendTier": backend_tier if isinstance(backend_tier, str) else None,
+            "outcome": receipt_outcome,
+            "solved": solved,
+            "evidenceTier": evidence,
+        }]
+
 _ENGINE = "ts"
 _MODE = "TS_PREVIEW"
 _POLICIES = ("BEST_EFFORT", "STRICT")
@@ -368,7 +431,10 @@ class AgentHost(_Host):
         if backend is not None and backend not in ("cpu", "mujoco", "libero", "auto"):
             _fail()
         self.backend = backend
+        self.domain_policy = EmbodiedHostPolicy() if self._is_embodied else MathHostPolicy()
         self._embodied_last_verified_solved = False
+        self._embodied_reuse_attempted = False
+        self._embodied_cells_executed = 0
         if not isinstance(options["deriveBudget"], bool):
             _fail()
         self.derive_budget = options["deriveBudget"]
@@ -707,7 +773,13 @@ class AgentHost(_Host):
 
     def on_request(self, message):
         method = message["method"]
-        if method not in ("model.generate", "tool.execute", "method.catalog", "method.load", "asset.scoped", "math_asset.execute", "embodied.observe", "embodied.kinematic_precheck", "embodied.cell_execute", "embodied.verify_scene", "embodied.distill_skill"):
+        if method not in (
+            "model.generate", "tool.execute", "method.catalog", "method.load",
+            "asset.scoped", "math_asset.execute", "embodied.observe",
+            "embodied.kinematic_precheck", "embodied.cell_execute",
+            "embodied.verify_scene", "embodied.distill_skill",
+            "embodied.try_rsi_reuse", "embodied.math_asset",
+        ):
             _fail()
         if self.expected is None or self.expected != (_HOST_SOLVE_ID, "session.solve"):
             _fail()
@@ -1026,38 +1098,60 @@ class AgentHost(_Host):
         物理执行只经 EmbodiedHostBridge（R-1：Host 独占）；sessionId/problemHash
         以 Host 为准重绑；超时/断连或 OUTCOME_UNKNOWN 回执即锁死，禁止重放。
         """
-        if params.get("sessionId") != self.session_id:
-            _fail()
-        if self.remaining_ms() <= _MIN_REMAINING_MS:
-            _fail("DEADLINE_EXCEEDED")
         if self.embodied_outcome_unknown:
             _fail("ILLEGAL_TRANSITION")
-        bound = dict(params)
-        bound["sessionId"] = self.session_id
-        bound["problemHash"] = self.problem_hash
-        if method in ("embodied.observe", "embodied.cell_execute"):
+        if params.get("sessionId") != self.session_id:
+            _fail()
+        policy = getattr(self, "domain_policy", None) or EmbodiedHostPolicy()
+        if not policy.is_embodied:
+            _fail("ILLEGAL_TRANSITION")
+        bound = policy.bind_identity(self, params)
+        if method in ("embodied.observe", "embodied.cell_execute", "embodied.try_rsi_reuse"):
             tf = getattr(self, "task_family", None)
             sd = getattr(self, "seed", None)
             if "taskFamily" not in bound and "task_family" not in bound and tf:
                 bound["taskFamily"] = tf
             if "seed" not in bound and sd is not None:
                 bound["seed"] = sd
+        if method == "embodied.try_rsi_reuse":
+            if (getattr(self, "_embodied_reuse_attempted", False)
+                    or getattr(self, "_embodied_cells_executed", 0) > 0):
+                _fail("ILLEGAL_TRANSITION")
+            self._embodied_reuse_attempted = True
+        elif method == "embodied.cell_execute":
+            self._embodied_cells_executed = getattr(self, "_embodied_cells_executed", 0) + 1
         if self._embodied_bridge is None:
             from .embodied_host_bridge import EmbodiedHostBridge
             from python.astra_embodied.mcp_server import ZygosEmbodiedMcpService
             self._embodied_bridge = EmbodiedHostBridge(
                 ZygosEmbodiedMcpService(backend_kind=getattr(self, "backend", None)))
-        result = self._embodied_bridge.handle(method, bound)
-        if method == "embodied.cell_execute":
+        try:
+            result = self._embodied_bridge.handle(method, bound)
+        except Exception:
+            if method in ("embodied.cell_execute", "embodied.try_rsi_reuse"):
+                self.embodied_outcome_unknown = True
+            raise
+        if isinstance(result, dict):
+            nested = result.get("verification")
+            if (result.get("outcome") == "OUTCOME_UNKNOWN"
+                    or (isinstance(nested, dict)
+                        and nested.get("outcome") == "OUTCOME_UNKNOWN")):
+                self.embodied_outcome_unknown = True
+        if method in ("embodied.cell_execute", "embodied.try_rsi_reuse"):
             self._embodied_last_verified_solved = False
-        elif method == "embodied.verify_scene" and isinstance(result, dict):
+        verification = None
+        if method == "embodied.verify_scene":
+            verification = result
+        elif method == "embodied.try_rsi_reuse" and isinstance(result, dict):
+            verification = result.get("verification")
+        if isinstance(verification, dict):
             self._embodied_last_verified_solved = bool(
-                not result.get("open_obligations")
-                and isinstance(result.get("judge"), dict)
-                and result["judge"].get("solved") is True
+                not self.embodied_outcome_unknown
+                and not verification.get("isError")
+                and not verification.get("open_obligations")
+                and isinstance(verification.get("judge"), dict)
+                and verification["judge"].get("solved") is True
             )
-        if isinstance(result, dict) and result.get("outcome") == "OUTCOME_UNKNOWN":
-            self.embodied_outcome_unknown = True
         self._emit("effect_returned", {
             "effectId": frame_id, "action": method,
             "status": "UNKNOWN" if self.embodied_outcome_unknown else "COMPLETE",
@@ -1072,7 +1166,7 @@ class AgentHost(_Host):
                     **self._common(),
                     "remainingMs": self.remaining_ms(),
                     "result": result,
-                    "receipts": [],
+                    "receipts": policy.embodied_receipts(method, result),
                 },
             },
             method,
@@ -1824,6 +1918,7 @@ class AgentHost(_Host):
             if embodied_res.get("runStatus") == "SOLVED":
                 if (
                     getattr(self, "_embodied_last_verified_solved", False) is not True
+                    or self.embodied_outcome_unknown is not False
                     or embodied_res.get("openObligations") != []
                     or embodied_res.get("outcomeUnknown") is not False
                 ):
@@ -1842,7 +1937,8 @@ class AgentHost(_Host):
                     if kind in (
                         "CONTRACT", "M1_PLAN", "R0_REVIEW", "CONTRACT_REVISED",
                         "KINEMATIC_CHECK", "PYTHON_CELL", "MOTION_RECEIPT",
-                        "PERCEPTION_FRAME", "REPAIR", "RSI_DISTILL", "FINAL",
+                        "PERCEPTION_FRAME", "REPAIR", "RSI_DISTILL", "RSI_REUSE",
+                        "MATH_ASSET", "FINAL",
                     ):
                         self._emit(kind, clean_data)
             self.expected = None

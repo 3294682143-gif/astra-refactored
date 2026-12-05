@@ -34,7 +34,8 @@ TASK_PROMPTS = {
 }
 
 WATCH_KINDS = {"CONTRACT", "R0_REVIEW", "KINEMATIC_CHECK", "PYTHON_CELL", "VERIFY_SCENE",
-               "RSI_DISTILL", "FINAL", "ACTION_PARSE_FAILED", "RSI_REUSE", "M1_PLAN"}
+               "RSI_DISTILL", "FINAL", "ACTION_PARSE_FAILED", "RSI_REUSE", "M1_PLAN",
+               "MATH_ASSET"}
 
 
 def _libero_instruction(task_family: str) -> str:
@@ -100,19 +101,29 @@ def main() -> int:
     elapsed_s = round(time.perf_counter() - started, 3)
 
     embodied = result.get("embodiedResult") or {}
-    cell_history = []
-    for event in result.get("events", []) or []:
-        if isinstance(event, dict) and event.get("kind") == "PYTHON_CELL" and event.get("code"):
-            cell_history.append(event["code"])
+    # The TS loop returns full, untruncated code in embodiedResult.cellHistory;
+    # the events stream only carries a bounded diagnostic projection.
+    cell_history = list(embodied.get("cellHistory") or [])
+    session_log = (result.get("sessionLog") or result.get("session_log")
+                   or result.get("events") or [])
+    if not cell_history:
+        for row in session_log:
+            if isinstance(row, dict) and row.get("kind") == "PYTHON_CELL":
+                data = row.get("data") or row.get("payload") or {}
+                if data.get("code"):
+                    cell_history.append(data["code"])
     metrics = {
         "status": result.get("runStatus") or result.get("status"),
         "strictAcceptance": result.get("strictAcceptance"),
-        "openObligations": result.get("openObligations", embodied.get("openObligations")),
-        "cells": result.get("cells", embodied.get("cells")),
-        "prechecks": result.get("prechecks", embodied.get("prechecks")),
-        "r0Revisions": result.get("r0Revisions", embodied.get("r0Revisions")),
-        "outcomeUnknown": result.get("outcomeUnknown", embodied.get("outcomeUnknown")),
+        "openObligations": embodied.get("openObligations") or result.get("openObligations"),
+        "cells": embodied.get("cells", result.get("cells")),
+        "prechecks": embodied.get("prechecks", result.get("prechecks")),
+        "r0Revisions": embodied.get("r0Revisions", result.get("r0Revisions")),
+        "outcomeUnknown": embodied.get("outcomeUnknown", result.get("outcomeUnknown")),
         "backendTier": embodied.get("backendTier") or result.get("backendTier"),
+        "backend": args.backend,
+        "task_family": args.task_family,
+        "seed": args.seed,
         "model": model_name,
         "elapsed_s": elapsed_s,
         "logical_model_calls": result.get("modelCalls") or result.get("logicalModelCalls"),
@@ -126,7 +137,7 @@ def main() -> int:
     record = {
         "metrics": metrics, "cell_history": cell_history, "events": result.get("events"),
         "result_keys": sorted(result.keys()),
-        "sessionLog": result.get("sessionLog") or result.get("session_log"),
+        "sessionLog": session_log,
     }
     record_path = out / f"dual_{tag}.json"
     record_path.write_text(json.dumps(record, ensure_ascii=False, default=str, indent=2))

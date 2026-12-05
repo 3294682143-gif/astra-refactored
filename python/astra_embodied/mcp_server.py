@@ -5,10 +5,10 @@ The official `mcp` distribution was unavailable on the configured package
 mirrors, so the wire behaviour of PyRUA-Lean's ArmMcpServer is re-implemented
 on Starlette: JSON-RPC 2.0 over POST /mcp/ with JSON responses (stateless
 streamableHttp).  Standard clients can run initialize -> tools/list ->
-tools/call unchanged.  Six embodied tools plus the Zygos math bridge.
+tools/call unchanged.  Seven embodied tools plus the Zygos math bridge.
 
 Cache policy (R-3): precheck/observe are cacheable; embodied_python_cell,
-verify_scene, distill_skill and finish are NEVER cached.
+verify_scene, distill_skill, try_rsi_reuse and finish are NEVER cached.
 """
 from __future__ import annotations
 
@@ -61,6 +61,11 @@ TOOLS_SPEC = [
      "inputSchema": _schema({"session_id": {"type": "string"}, "task_family": {"type": "string"}, "skill_name": {"type": "string"}},
                             ["session_id", "task_family", "skill_name"]),
      "annotations": {"readOnlyHint": False, "destructiveHint": True}, "_meta": {"cacheable": False}},
+    {"name": "embodied_try_rsi_reuse", "description": "Try a certified same-tier frozen RSI skill and verify the fresh layout.",
+     "inputSchema": _schema({"session_id": {"type": "string"}, "task_family": {"type": "string"},
+                             "seed": {"type": "integer"}, "backend_tier": {"type": "string"}},
+                            ["session_id", "task_family"]),
+     "annotations": {"readOnlyHint": False, "destructiveHint": True}, "_meta": {"cacheable": False}},
     {"name": "embodied_finish", "description": "Terminal submission. If any required obligation is open the host forces WITHHELD (honest delivery).",
      "inputSchema": _schema({"session_id": {"type": "string"}, "status": {"type": "string"}, "summary": {"type": "string"}}, ["session_id", "status"]),
      "annotations": {"readOnlyHint": False, "destructiveHint": False}, "_meta": {"cacheable": False}},
@@ -86,6 +91,7 @@ class ZygosEmbodiedMcpService:
     def __init__(self, *, backend_kind: str | None = None, record_video: bool = False):
         self.sessions: dict[str, EmbodiedSession] = {}
         self.precheck_cache: dict[str, dict] = {}
+        self.rsi_reuse_sessions: set[str] = set()
         self.backend_kind = backend_kind
         self.record_video = record_video
 
@@ -117,6 +123,7 @@ class ZygosEmbodiedMcpService:
             "embodied_python_cell": self._python_cell,
             "embodied_verify_scene": self._verify_scene,
             "embodied_distill_skill": self._distill_skill,
+            "embodied_try_rsi_reuse": self._try_rsi_reuse,
             "embodied_finish": self._finish,
             "zygos_math_asset": self._math_asset,
         }.get(name)
@@ -276,8 +283,63 @@ class ZygosEmbodiedMcpService:
                     "evidence_tier": "EXACT_KINEMATIC"} for oid in requested]
         return {"results": results, "judge": judge,
                 "backend_tier": getattr(backend, "backend_tier", "tier1_cpu"),
+                "evidence_tier": "EXACT_KINEMATIC",
                 "profile_note": profile_note,
                 "open_obligations": [r["obligation_id"] for r in results if not r["closed"]]}
+
+    def _try_rsi_reuse(self, d: dict) -> dict:
+        """Try certified same-tier frozen skills, each in an isolated session."""
+        from . import rsi_distiller
+        from .backend_factory import BACKEND_TIERS, mujoco_available, resolve_backend_kind
+
+        task_family = d["task_family"]
+        seed = int(d.get("seed", 42))
+        kind = resolve_backend_kind(self.backend_kind)
+        if kind == "auto":
+            kind = "mujoco" if mujoco_available() else "cpu"
+        expected_tier = BACKEND_TIERS[kind]
+        if not rsi_distiller.SKILLS_DIR.is_dir():
+            return {"solved": False, "reason": "no skill directory", "attempted": 0,
+                    "backend_tier": expected_tier}
+        attempted = 0
+        for card in sorted(rsi_distiller.SKILLS_DIR.glob("*.json")):
+            meta = json.loads(card.read_text(encoding="utf-8"))
+            if meta.get("task_family") != task_family or not meta.get("admitted"):
+                continue
+            if meta.get("backend_tier", "tier1_cpu") != expected_tier:
+                continue
+            skill_path = rsi_distiller.SKILLS_DIR / f"{meta['skill_name']}.py"
+            if not skill_path.is_file():
+                continue
+            reuse_session = f"{d['session_id']}:rsi-reuse-{attempted + 1}"
+            if reuse_session in self.rsi_reuse_sessions or reuse_session in self.sessions:
+                return {"solved": False, "reason": "fresh reuse session already used",
+                        "attempted": attempted, "backend_tier": expected_tier}
+            self.rsi_reuse_sessions.add(reuse_session)
+            attempted += 1
+            code = skill_path.read_text(encoding="utf-8") + "\nrun(robo)"
+            outcome = self._python_cell({"session_id": reuse_session, "code": code,
+                                         "task_family": task_family, "seed": seed})
+            history = list(self.sessions[reuse_session].cell_history)
+            if outcome.get("outcome") == "OUTCOME_UNKNOWN":
+                return {"solved": False, "outcome": "OUTCOME_UNKNOWN",
+                        "reason": "reuse cell outcome unknown; replay forbidden",
+                        "attempted": attempted, "backend_tier": expected_tier,
+                        "cell_history": history}
+            verification = self._verify_scene({"session_id": reuse_session})
+            if verification.get("outcome") == "OUTCOME_UNKNOWN":
+                return {"solved": False, "outcome": "OUTCOME_UNKNOWN",
+                        "reason": "reuse verification outcome unknown; replay forbidden",
+                        "attempted": attempted, "backend_tier": expected_tier,
+                        "cell_history": history}
+            solved = (not verification.get("open_obligations")
+                      and verification.get("judge", {}).get("solved") is True)
+            if solved:
+                return {"solved": True, "skill_name": meta["skill_name"],
+                        "backend_tier": expected_tier, "attempted": attempted,
+                        "verification": verification, "cell_history": history}
+        return {"solved": False, "reason": "no certified skill closed the fresh layout",
+                "attempted": attempted, "backend_tier": expected_tier}
 
     def _finish(self, d: dict) -> dict:
         session = self.session(d["session_id"])

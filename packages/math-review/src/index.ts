@@ -23,6 +23,7 @@ export * from "./p4-recheck-input.js";
 export * from "./p4-recheck-report.js";
 export * from "./p4-recheck-session.js";
 export * from "./p4-r0-input.js";
+export * from "./core-r0-panel.js";
 export * from "./p4-r0-report.js";
 export * from "./p4-r0-session.js";
 export * from "./p4-r0-aggregate.js";

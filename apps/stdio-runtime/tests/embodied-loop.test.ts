@@ -217,3 +217,159 @@ test("Stage1: fenced JSON and literal newlines inside cell code are tolerated", 
   assert.equal(calls.cells, 2);
   assert.equal(result.sessionLog.events().filter((event: any) => event.kind === "ACTION_PARSE_FAILED").length, 0);
 });
+
+test("Phase1: math_asset action is executed but never closes physical duties", async () => {
+  const { ports } = portsFor({
+    executor: [
+      JSON.stringify({ action: "math_asset", assetId: "solve_linear", input: { a: 2, b: 1, c: 5 } }),
+      JSON.stringify({ action: "cell", code: "robo.home('both')" }),
+      JSON.stringify({ action: "finish" }),
+    ],
+  });
+  let mathCalls = 0;
+  ports.mathAsset = (input) => {
+    mathCalls += 1;
+    assert.equal(input.assetId, "solve_linear");
+    return { status: "OK", result: { x: 2 } };
+  };
+  const result = await runEmbodiedAgentLoop("solve the equation and place the digit", "s-math", {}, ports);
+  assert.equal(mathCalls, 1);
+  assert.equal(result.status, "SOLVED");
+  assert.ok(kindsOf(result).includes("MATH_ASSET"));
+});
+
+test("Phase1: certified RSI reuse solves with zero planner or executor calls", async () => {
+  const { ports, calls } = portsFor({});
+  let modelCalls = 0;
+  ports.generate = () => {
+    modelCalls += 1;
+    return { text: "VERDICT: PASS" };
+  };
+  ports.tryRsiReuse = () => ({
+    solved: true,
+    backend_tier: "tier2_libero_mujoco",
+    verification: VERIFY_OK,
+    cell_history: ["run(robo)"],
+  });
+  const result = await runEmbodiedAgentLoop("pick and place", "s-reuse", {}, ports);
+  assert.equal(result.status, "SOLVED");
+  assert.equal(calls.cells, 0);
+  assert.equal(modelCalls, 0);
+  assert.deepEqual(result.cellHistory, ["run(robo)"]);
+  assert.ok(kindsOf(result).includes("RSI_REUSE"));
+  assert.equal(result.backendTier, "tier2_libero_mujoco");
+});
+
+test("Phase1: a repair introducing a new collision is rejected from real child defects", async () => {
+  const repair = { witness: "ik failure", changedVariables: ["pitch"] };
+  const { ports } = portsFor({
+    executor: [
+      JSON.stringify({ action: "precheck", arm: "left", target_xyz: [0, 0, 0.8], pitch: 90 }),
+      JSON.stringify({ action: "cell", code: "risky", repair }),
+      JSON.stringify({ action: "finish" }),
+    ],
+    precheck: () => ({ ok: false, reachable: false, reason: "ik_unreachable" }),
+    cell: () => ({ ...CELL_OK, collides: true }),
+  });
+  const result = await runEmbodiedAgentLoop("insert the peg", "s-hazard", {}, ports);
+  assert.equal(result.status, "WITHHELD");
+  assert.ok(result.defects.some((defect) => defect.kind === "REPAIR_HAZARD_REJECTED"));
+});
+
+test("Phase1: a repair repeating an existing collision kind is still rejected", async () => {
+  const repair = { witness: "prior collision", changedVariables: ["pitch"] };
+  const { ports } = portsFor({
+    executor: [
+      JSON.stringify({ action: "precheck", arm: "left", target_xyz: [0, 0, 0.8], pitch: 90 }),
+      JSON.stringify({ action: "cell", code: "risky", repair }),
+      JSON.stringify({ action: "finish" }),
+    ],
+    precheck: () => ({ reachable: true, collides: true, violations: ["table"] }),
+    cell: () => ({ ...CELL_OK, collides: true }),
+  });
+  const result = await runEmbodiedAgentLoop("insert the peg", "s-repeat-hazard", {}, ports);
+  assert.equal(result.status, "WITHHELD");
+  assert.ok(result.defects.some((defect) => defect.kind === "REPAIR_HAZARD_REJECTED"));
+});
+
+test("Phase1: RSI reuse OUTCOME_UNKNOWN withholds before planning or replay", async () => {
+  const { ports, calls } = portsFor({});
+  let modelCalls = 0;
+  ports.generate = () => {
+    modelCalls += 1;
+    return { text: "VERDICT: PASS" };
+  };
+  ports.tryRsiReuse = () => ({
+    solved: false,
+    outcome: "OUTCOME_UNKNOWN",
+    cell_history: ["run(robo)"],
+  });
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-reuse-unknown", {}, ports);
+  assert.equal(result.status, "WITHHELD");
+  assert.equal(result.outcomeUnknown, true);
+  assert.equal(modelCalls, 0);
+  assert.equal(calls.cells, 0);
+});
+
+test("Phase1: nested RSI verification OUTCOME_UNKNOWN cannot produce SOLVED", async () => {
+  const { ports, calls } = portsFor({});
+  let modelCalls = 0;
+  ports.generate = () => {
+    modelCalls += 1;
+    return { text: "VERDICT: PASS" };
+  };
+  ports.tryRsiReuse = () => ({
+    solved: true,
+    verification: { ...VERIFY_OK, outcome: "OUTCOME_UNKNOWN" },
+    cell_history: ["run(robo)"],
+  });
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-reuse-nested-unknown", {}, ports);
+  assert.equal(result.status, "WITHHELD");
+  assert.equal(result.outcomeUnknown, true);
+  assert.equal(modelCalls, 0);
+  assert.equal(calls.cells, 0);
+});
+
+test("Phase1: precheck OUTCOME_UNKNOWN stops before any cell", async () => {
+  const { ports, calls } = portsFor({
+    executor: [
+      JSON.stringify({ action: "precheck", arm: "left", target_xyz: [0, 0, 0.8] }),
+      JSON.stringify({ action: "cell", code: "must-not-run" }),
+    ],
+    precheck: () => ({ outcome: "OUTCOME_UNKNOWN" }),
+  });
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-precheck-unknown", {}, ports);
+  assert.equal(result.status, "WITHHELD");
+  assert.equal(result.outcomeUnknown, true);
+  assert.equal(calls.cells, 0);
+});
+
+test("Phase1: verify OUTCOME_UNKNOWN cannot be promoted by a solved judge field", async () => {
+  const { ports } = portsFor({
+    executor: [JSON.stringify({ action: "verify" }), JSON.stringify({ action: "finish" })],
+    verify: () => ({ ...VERIFY_OK, outcome: "OUTCOME_UNKNOWN" }),
+  });
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-verify-unknown", {}, ports);
+  assert.equal(result.status, "WITHHELD");
+  assert.equal(result.outcomeUnknown, true);
+  assert.equal(result.strictAcceptance, "NOT_PERFORMED");
+});
+
+test("Phase1: oversized cells are rejected before execution and never enter history", async () => {
+  const oversized = "x".repeat(1201);
+  const { ports, calls } = portsFor({
+    executor: [JSON.stringify({ action: "cell", code: oversized }), JSON.stringify({ action: "unsolved" })],
+  });
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-oversized", {}, ports);
+  assert.equal(result.status, "WITHHELD");
+  assert.equal(calls.cells, 0);
+  assert.deepEqual(result.cellHistory, []);
+  assert.ok(result.defects.some((defect) => defect.kind === "SANDBOX_POLICY_VIOLATION"));
+});
+
+test("Phase1: complete cell history survives for deterministic video replay", async () => {
+  const longCode = "# " + "x".repeat(900) + "\nrobo.home('both')";
+  const { ports } = portsFor({ executor: [JSON.stringify({ action: "cell", code: longCode }), JSON.stringify({ action: "finish" })] });
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-history", {}, ports);
+  assert.deepEqual(result.cellHistory, [longCode]);
+});

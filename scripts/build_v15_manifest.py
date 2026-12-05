@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Generate agent-host-v15-embodied.schema.json from the frozen v1.4 manifest.
 
-The v1.4 nine methods stay byte-identical; five embodied.* RPCs are appended
+The v1.4 nine methods stay byte-identical; seven embodied.* RPCs are appended
 with node-to-host direction, request kind and their param/result contracts.
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ def embodied_method(extra_props=None, required_extra=None):
         "kind": "request",
         "params": {
             "type": "object",
+            "additionalProperties": False,
             "required": ["protocolVersion", "sessionId"] + (required_extra or []),
             "properties": props,
         },
@@ -38,8 +39,8 @@ def main() -> int:
     schema["protocolVersion"] = V15
     schema["title"] = "Astra unified AgentLoop local Host<->Node protocol manifest (v1.5 embodied-agentarts)"
     schema["description"] = (
-        "v1.5 embodied-agentarts: frozen v1.4 nine methods plus five embodied.* RPCs "
-        "(observe / kinematic_precheck / cell_execute / verify_scene / distill_skill)."
+        "v1.5 embodied-agentarts: frozen v1.4 nine methods plus seven embodied.* RPCs "
+        "(observe / kinematic_precheck / cell_execute / verify_scene / math_asset / distill_skill / try_rsi_reuse)."
     )
     methods = schema["methods"]
 
@@ -102,6 +103,11 @@ def main() -> int:
             "prechecks": {"type": "integer", "minimum": 0, "maximum": 128},
             "r0Revisions": {"type": "integer", "minimum": 0, "maximum": 10},
             "outcomeUnknown": {"type": "boolean"},
+            "backendTier": {"type": ["string", "null"], "minLength": 1, "maxLength": 64},
+            "cellHistory": {
+                "type": "array", "maxItems": 40,
+                "items": {"type": "string", "minLength": 1, "maxLength": 1200},
+            },
         },
     }
 
@@ -111,7 +117,8 @@ def main() -> int:
          "task_family": {"type": "string"}, "seed": {"type": "integer"}})
     methods["embodied.kinematic_precheck"] = embodied_method(
         {"arm": {"type": "string"}, "target_xyz": {"type": "array"}, "pitch": {"type": "integer"},
-         "yaw": {"type": "integer"}, "roll": {"type": "integer"}, "path": {"type": "string"}},
+         "yaw": {"type": "integer"}, "roll": {"type": "integer"}, "path": {"type": "string"},
+         "sessionId": {"type": "string"}},
         ["arm", "target_xyz"])
     methods["embodied.cell_execute"] = embodied_method(
         {"code": {"type": "string"}, "taskFamily": {"type": "string"},
@@ -120,6 +127,14 @@ def main() -> int:
         ["code"])
     methods["embodied.verify_scene"] = embodied_method(
         {"obligationIds": {"type": "array"}, "obligation_ids": {"type": "array"}})
+    methods["embodied.try_rsi_reuse"] = embodied_method(
+        {"taskFamily": {"type": "string"}, "task_family": {"type": "string"},
+         "backendTier": {"type": ["string", "null"]}, "backend_tier": {"type": ["string", "null"]},
+         "seed": {"type": "integer"}})
+    methods["embodied.math_asset"] = embodied_method(
+        {"assetId": {"type": "string"}, "asset_id": {"type": "string"},
+         "target": {"type": "string"}, "input": {"type": "object"}},
+        ["assetId"])
     methods["embodied.distill_skill"] = embodied_method(
         {"taskFamily": {"type": "string"}, "task_family": {"type": "string"},
          "skillName": {"type": "string"}, "skill_name": {"type": "string"}},

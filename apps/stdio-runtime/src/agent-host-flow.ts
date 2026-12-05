@@ -76,7 +76,8 @@ export interface AgentHostIo {
 interface Pending {
   readonly id: string;
   readonly method: "model.generate" | "tool.execute" | "method.catalog" | "method.load" | "asset.scoped" | "math_asset.execute"
-    | "embodied.observe" | "embodied.kinematic_precheck" | "embodied.cell_execute" | "embodied.verify_scene" | "embodied.distill_skill";
+    | "embodied.observe" | "embodied.kinematic_precheck" | "embodied.cell_execute" | "embodied.verify_scene" | "embodied.distill_skill"
+    | "embodied.try_rsi_reuse" | "embodied.math_asset";
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: unknown) => void;
   readonly requestId?: string;
@@ -453,6 +454,8 @@ export class AgentHostFlow {
       executeCell: (input) => this.callEmbodied("embodied.cell_execute", input as Record<string, unknown>),
       verifyScene: (input) => this.callEmbodied("embodied.verify_scene", input as Record<string, unknown>),
       distillSkill: (input) => this.callEmbodied("embodied.distill_skill", input as Record<string, unknown>),
+      mathAsset: (input) => this.callEmbodied("embodied.math_asset", input as Record<string, unknown>),
+      tryRsiReuse: (input) => this.callEmbodied("embodied.try_rsi_reuse", input as Record<string, unknown>),
     };
     let result: EmbodiedRunResult;
     try {
@@ -512,6 +515,8 @@ export class AgentHostFlow {
             prechecks: result.prechecks,
             r0Revisions: result.r0Revisions,
             outcomeUnknown: result.outcomeUnknown,
+            backendTier: result.backendTier,
+            cellHistory: [...result.cellHistory],
           },
         },
       },

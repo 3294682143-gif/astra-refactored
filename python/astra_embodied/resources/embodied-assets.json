@@ -1,0 +1,61 @@
+{
+  "catalogVersion": "embodied-assets-v1",
+  "assets": [
+    {
+      "assetId": "embodied_observe",
+      "method": "embodied.observe",
+      "cacheable": false,
+      "evidenceTier": "SENSOR_VERIFIED",
+      "stateful": false,
+      "summary": "Read joints, TCP, scene objects, backend profile and optional frames."
+    },
+    {
+      "assetId": "embodied_kinematic_precheck",
+      "method": "embodied.kinematic_precheck",
+      "cacheable": true,
+      "evidenceTier": "EXACT_KINEMATIC",
+      "stateful": false,
+      "summary": "Side-effect-free reachability and workspace safety precheck."
+    },
+    {
+      "assetId": "embodied_python_cell",
+      "method": "embodied.cell_execute",
+      "cacheable": false,
+      "evidenceTier": "SENSOR_VERIFIED",
+      "stateful": true,
+      "summary": "Execute one audited short Python cell through the isolated sandbox."
+    },
+    {
+      "assetId": "embodied_verify_scene",
+      "method": "embodied.verify_scene",
+      "cacheable": false,
+      "evidenceTier": "EXACT_KINEMATIC",
+      "stateful": false,
+      "summary": "Measure the physical scene and close obligations only from environment evidence."
+    },
+    {
+      "assetId": "embodied_distill_skill",
+      "method": "embodied.distill_skill",
+      "cacheable": false,
+      "evidenceTier": "EXACT_KINEMATIC",
+      "stateful": true,
+      "summary": "Audit and regress a verified trajectory before freezing an RSI skill."
+    },
+    {
+      "assetId": "embodied_try_rsi_reuse",
+      "method": "embodied.try_rsi_reuse",
+      "cacheable": false,
+      "evidenceTier": "EXACT_KINEMATIC",
+      "stateful": true,
+      "summary": "Try a frozen same-tier RSI skill on a fresh layout and verify the result."
+    },
+    {
+      "assetId": "zygos_math_asset",
+      "method": "embodied.math_asset",
+      "cacheable": true,
+      "evidenceTier": "EXACT_FOR_INPUT",
+      "stateful": false,
+      "summary": "Run an exact Zygos math operator without closing physical obligations."
+    }
+  ]
+}

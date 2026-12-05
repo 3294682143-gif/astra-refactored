@@ -180,6 +180,35 @@ def test_real_subprocess_host_node_embodied_solved_with_r0_feedback_and_float_pr
         assert expected in kinds, expected
 
 
+def test_real_subprocess_embodied_math_asset_uses_exact_mcp_operator(tmp_path, monkeypatch):
+    import user_agent
+    from python.astra_embodied import rsi_distiller
+
+    monkeypatch.setattr(rsi_distiller, "SKILLS_DIR", tmp_path / "rsi_skills")
+    client = FakeEmbodiedChatClient()
+    client._exec_steps.insert(0, json.dumps({
+        "action": "math_asset",
+        "assetId": "solve_linear",
+        "input": {"a": 2, "b": 1, "c": 5},
+    }))
+    agent = user_agent.ReasoningAgent(
+        client=client,
+        engine="ts",
+        domain="embodied",
+        task_family="stack_blocks",
+        seed=0,
+        max_model_calls=24,
+        max_r0=2,
+        max_cells=16,
+        max_prechecks=16,
+    )
+    result = agent.solve("stack the blocks after solving 2*x + 1 = 5")
+    assert result["runStatus"] == "SOLVED", result
+    math_events = [event for event in result["events"] if event["kind"] == "MATH_ASSET"]
+    assert len(math_events) == 1
+    assert math_events[0]["data"]["result"]["answer"]["x"] == "2"
+
+
 def test_real_subprocess_host_node_embodied_withheld_on_r0_unresolved():
     import user_agent
 

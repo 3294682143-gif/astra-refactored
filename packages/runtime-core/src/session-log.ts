@@ -41,6 +41,9 @@ export const SESSION_LOG_KIND = [
   "MOTION_RECEIPT",
   "RSI_DISTILL",
   "ACTION_PARSE_FAILED",
+  "ROUTE",
+  "RSI_REUSE",
+  "MATH_ASSET",
 ] as const;
 export type SessionLogKind = (typeof SESSION_LOG_KIND)[number];
 

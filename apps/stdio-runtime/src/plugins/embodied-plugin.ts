@@ -227,12 +227,11 @@ export function validateEmbodiedMonotonicRepair(
   if (changed.length === 0) {
     return Object.freeze({ admitted: false, reason: "REPAIR must change at least one physical variable (xyz/pitch/yaw/roll/arm/gripper/code)" });
   }
-  const introduced = childDefects.filter(
-    (child) => (child.kind === "TABLE_COLLISION_RISK" || child.kind === "COLLATERAL_DISPLACEMENT")
-      && !parentDefects.some((parent) => parent.kind === child.kind),
+  const hazards = childDefects.filter(
+    (child) => child.kind === "TABLE_COLLISION_RISK" || child.kind === "COLLATERAL_DISPLACEMENT",
   );
-  if (introduced.length > 0) {
-    return Object.freeze({ admitted: false, reason: `repair introduces new physical hazards: ${introduced.map((d) => d.kind).join(",")}` });
+  if (hazards.length > 0) {
+    return Object.freeze({ admitted: false, reason: `repair has physical hazards: ${hazards.map((d) => d.kind).join(",")}` });
   }
   return Object.freeze({ admitted: true, reason: `monotone repair on witness ${actionDiff.witness}; changed: ${changed.join(",")}` });
 }

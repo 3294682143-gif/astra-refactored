@@ -65,13 +65,15 @@ AGENT_HOST_METHODS = (
 
 AGENT_HOST_V14_METHODS = AGENT_HOST_METHODS + ("math_asset.execute",)
 
-#: v1.5 embodied-agentarts: frozen v1.4 nine methods + five embodied RPCs.
+#: v1.5 embodied-agentarts: frozen v1.4 nine methods + seven embodied RPCs.
 AGENT_HOST_V15_EMBODIED_METHODS = AGENT_HOST_V14_METHODS + (
     "embodied.observe",
     "embodied.kinematic_precheck",
     "embodied.cell_execute",
     "embodied.verify_scene",
     "embodied.distill_skill",
+    "embodied.try_rsi_reuse",
+    "embodied.math_asset",
 )
 
 AGENT_HOST_LEGACY_METHODS = (
@@ -97,6 +99,8 @@ AGENT_HOST_METHOD_DIRECTION = {
     "embodied.cell_execute": "node-to-host",
     "embodied.verify_scene": "node-to-host",
     "embodied.distill_skill": "node-to-host",
+    "embodied.try_rsi_reuse": "node-to-host",
+    "embodied.math_asset": "node-to-host",
 }
 
 

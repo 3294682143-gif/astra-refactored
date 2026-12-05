@@ -104,6 +104,9 @@ export interface AgentSessionOptions {
   readonly maxModelCalls: number;
   readonly maxEffects: number;
   readonly remainingMs: number;
+  /** Optional capacities for non-math domains; defaults preserve math behavior. */
+  readonly effectCapacity?: number;
+  readonly traceCapacity?: number;
   readonly now?: () => number;
 }
 
@@ -160,6 +163,8 @@ export class AgentSession {
   #pendingEffect: string | null = null;
   #seq = 0;
   #events: AgentTraceEvent[] = [];
+  readonly #effectCapacity: number;
+  readonly #traceCapacity: number;
 
   constructor(options: AgentSessionOptions) {
     if (typeof options !== "object" || options === null) {
@@ -193,6 +198,12 @@ export class AgentSession {
     this.#now = clock;
     this.#lastNow = started;
     this.#initialBudgetMs = budgetMs;
+    this.#effectCapacity = options.effectCapacity ?? EFFECT_IDS.length;
+    this.#traceCapacity = options.traceCapacity ?? AGENT_MAX_TRACE_EVENTS;
+    if (this.#effectCapacity < 1 || this.#effectCapacity > EFFECT_IDS.length
+        || this.#traceCapacity < 1 || this.#traceCapacity > AGENT_MAX_TRACE_EVENTS) {
+      fail(P2_ERROR_CODES.BOUND_EXCEEDED);
+    }
     const deadline = Math.floor(started) + budgetMs;
     if (!Number.isSafeInteger(deadline)) {
       fail(P2_ERROR_CODES.DEADLINE_EXCEEDED);
@@ -362,7 +373,7 @@ export class AgentSession {
     if (this.#pendingModel !== null || this.#pendingEffect !== null) {
       fail(P2_ERROR_CODES.ILLEGAL_TRANSITION);
     }
-    if (this.#effectCalls >= this.#maxEffects) {
+    if (this.#effectCalls >= this.#maxEffects || this.#effectCalls >= this.#effectCapacity) {
       fail(P2_ERROR_CODES.BUDGET_EXHAUSTED);
     }
     if (this.#modelCalls >= this.#maxModelCalls) {
@@ -449,7 +460,7 @@ export class AgentSession {
     if (!(TRACE_CODES as readonly string[]).includes(code)) {
       fail(P2_ERROR_CODES.PACKET_BINDING);
     }
-    if (this.#events.length >= AGENT_MAX_TRACE_EVENTS) {
+    if (this.#events.length >= this.#traceCapacity) {
       fail(P2_ERROR_CODES.BOUND_EXCEEDED);
     }
     this.#seq += 1;

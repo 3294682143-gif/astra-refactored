@@ -2,7 +2,7 @@
   "format": "astra-agent-host-manifest-v1",
   "schemaDialect": "astra-p0-schema-subset-v1",
   "title": "Astra unified AgentLoop local Host<->Node protocol manifest (v1.5 embodied-agentarts)",
-  "description": "v1.5 embodied-agentarts: frozen v1.4 nine methods plus five embodied.* RPCs (observe / kinematic_precheck / cell_execute / verify_scene / distill_skill).",
+  "description": "v1.5 embodied-agentarts: frozen v1.4 nine methods plus seven embodied.* RPCs (observe / kinematic_precheck / cell_execute / verify_scene / math_asset / distill_skill / try_rsi_reuse).",
   "protocolVersion": "1.5-embodied-agentarts",
   "limits": {
     "maxFrameBytes": 65536,
@@ -1126,6 +1126,23 @@
               },
               "outcomeUnknown": {
                 "type": "boolean"
+              },
+              "backendTier": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "cellHistory": {
+                "type": "array",
+                "maxItems": 40,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1200
+                }
               }
             }
           }
@@ -4263,6 +4280,7 @@
       "kind": "request",
       "params": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "protocolVersion",
           "sessionId"
@@ -4306,6 +4324,7 @@
       "kind": "request",
       "params": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "protocolVersion",
           "sessionId",
@@ -4318,9 +4337,7 @@
             "const": "1.5-embodied-agentarts"
           },
           "sessionId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
+            "type": "string"
           },
           "arm": {
             "type": "string"
@@ -4351,6 +4368,7 @@
       "kind": "request",
       "params": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "protocolVersion",
           "sessionId",
@@ -4395,6 +4413,7 @@
       "kind": "request",
       "params": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "protocolVersion",
           "sessionId"
@@ -4421,11 +4440,98 @@
         "type": "object"
       }
     },
+    "embodied.try_rsi_reuse": {
+      "direction": "node-to-host",
+      "kind": "request",
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "protocolVersion",
+          "sessionId"
+        ],
+        "properties": {
+          "protocolVersion": {
+            "type": "string",
+            "const": "1.5-embodied-agentarts"
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "taskFamily": {
+            "type": "string"
+          },
+          "task_family": {
+            "type": "string"
+          },
+          "backendTier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "backend_tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seed": {
+            "type": "integer"
+          }
+        }
+      },
+      "result": {
+        "type": "object"
+      }
+    },
+    "embodied.math_asset": {
+      "direction": "node-to-host",
+      "kind": "request",
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "protocolVersion",
+          "sessionId",
+          "assetId"
+        ],
+        "properties": {
+          "protocolVersion": {
+            "type": "string",
+            "const": "1.5-embodied-agentarts"
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "assetId": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          }
+        }
+      },
+      "result": {
+        "type": "object"
+      }
+    },
     "embodied.distill_skill": {
       "direction": "node-to-host",
       "kind": "request",
       "params": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "protocolVersion",
           "sessionId",

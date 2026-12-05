@@ -4,8 +4,8 @@
   "engine": "ts",
   "schemaVersion": "1.4-unified-math-assets",
   "source": {
-    "commit": "df6ebc27bd7467a82e446ad30dff60f64cf3ae90",
-    "tree": "b5bf6dd4f01514f74bcb7c65e38b0a8e5e6dd25a"
+    "commit": "0be39febbec5da365279a0487b531c3caccebf70",
+    "tree": "06e34a3c9b268a7cc9504a335eda3fb87fe3d226"
   },
   "js": [
     {
@@ -20,13 +20,13 @@
     },
     {
       "path": "apps/stdio-runtime/dist/src/agent-host-flow.js",
-      "sha256": "1175fca4a92a2bf64317c363a2039d4ed6c3c52b46e3c3c1d98c0a1e96aac101",
-      "bytes": 36310
+      "sha256": "4d763e0c7a80dcfaa997b884152f7c954d3d4fc33cd4c5bd9a058799f4f581ec",
+      "bytes": 36592
     },
     {
       "path": "apps/stdio-runtime/dist/src/agent-host-main.js",
-      "sha256": "9fa4cfa0b1223138ff986a9a3a03e757eabf25418aa80137302456186ab901ea",
-      "bytes": 3235
+      "sha256": "3b220be19560ae2a0babf4ea262e929e26f43b88a1c045eb04bcee78571db717",
+      "bytes": 3533
     }
   ],
   "assets": {
@@ -40,7 +40,7 @@
     },
     "protocolSchemaV15Embodied": {
       "path": "packages/protocol/schema/agent-host-v15-embodied.schema.json",
-      "sha256": "b0feb2b8be741cc7ea23c45cd1169964959d29842590e2eedee6ab242ae32abd"
+      "sha256": "c76f7d98b7d782631c10c3f503317b7ba1aead1cd0a632cbff6d8224182c5a00"
     },
     "protocolLegacySchema": {
       "path": "packages/protocol/schema/agent-host-v13.schema.json",
@@ -82,7 +82,7 @@
   "bundle": {
     "bundle": {
       "path": "release/stdio-runtime.bundle.mjs",
-      "sha256": "b2c407af220bb19f3bec9f97ed71469bea0f5dac769239173f6c28add4e0b863"
+      "sha256": "dbd9988951d3dc0e1787575c18456c3f941ca59dac6ea46bca771283e4026f62"
     },
     "bundleSchema": {
       "path": "release/schema/agent-host-v14.schema.json",
@@ -94,7 +94,7 @@
     },
     "bundleSchemaV15Embodied": {
       "path": "release/schema/agent-host-v15-embodied.schema.json",
-      "sha256": "b0feb2b8be741cc7ea23c45cd1169964959d29842590e2eedee6ab242ae32abd"
+      "sha256": "c76f7d98b7d782631c10c3f503317b7ba1aead1cd0a632cbff6d8224182c5a00"
     },
     "bundleLegacySchema": {
       "path": "release/schema/agent-host-v13.schema.json",

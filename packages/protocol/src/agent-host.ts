@@ -25,7 +25,7 @@ export type AgentHostV14Version = typeof AGENT_HOST_V14_VERSION;
 export const AGENT_HOST_V15_EMBODIED_VERSION = "1.5-embodied-agentarts" as const;
 export type AgentHostV15EmbodiedVersion = typeof AGENT_HOST_V15_EMBODIED_VERSION;
 
-/** v1.5: the frozen v1.4 nine methods plus five embodied Host callbacks. */
+/** v1.5: the frozen v1.4 nine methods plus seven embodied Host callbacks. */
 export const AGENT_HOST_V15_EMBODIED_METHODS = Object.freeze([
   "runtime.initialize",
   "session.solve",
@@ -41,6 +41,8 @@ export const AGENT_HOST_V15_EMBODIED_METHODS = Object.freeze([
   "embodied.cell_execute",
   "embodied.verify_scene",
   "embodied.distill_skill",
+  "embodied.try_rsi_reuse",
+  "embodied.math_asset",
 ] as const);
 export type AgentHostV15EmbodiedMethod = (typeof AGENT_HOST_V15_EMBODIED_METHODS)[number];
 
@@ -138,6 +140,8 @@ const HOST_DIRECTION: Readonly<Record<string, "host-to-node" | "node-to-host">> 
   "embodied.cell_execute": "node-to-host",
   "embodied.verify_scene": "node-to-host",
   "embodied.distill_skill": "node-to-host",
+  "embodied.try_rsi_reuse": "node-to-host",
+  "embodied.math_asset": "node-to-host",
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

@@ -51,8 +51,8 @@ def test_initialize_and_tools_list(server):
     tools = rpc(server, "tools/list")["result"]["tools"]
     names = {tool["name"] for tool in tools}
     assert names == {"embodied_observe", "embodied_kinematic_precheck", "embodied_python_cell",
-                     "embodied_verify_scene", "embodied_distill_skill", "embodied_finish",
-                     "zygos_math_asset"}
+                     "embodied_verify_scene", "embodied_distill_skill", "embodied_try_rsi_reuse",
+                     "embodied_finish", "zygos_math_asset"}
     for tool in tools:
         assert "inputSchema" in tool
         assert tool["_meta"]["cacheable"] is (tool["name"] in {

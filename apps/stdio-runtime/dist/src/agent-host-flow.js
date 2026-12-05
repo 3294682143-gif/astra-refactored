@@ -361,6 +361,8 @@ export class AgentHostFlow {
             executeCell: (input) => this.callEmbodied("embodied.cell_execute", input),
             verifyScene: (input) => this.callEmbodied("embodied.verify_scene", input),
             distillSkill: (input) => this.callEmbodied("embodied.distill_skill", input),
+            mathAsset: (input) => this.callEmbodied("embodied.math_asset", input),
+            tryRsiReuse: (input) => this.callEmbodied("embodied.try_rsi_reuse", input),
         };
         let result;
         try {
@@ -420,6 +422,8 @@ export class AgentHostFlow {
                     prechecks: result.prechecks,
                     r0Revisions: result.r0Revisions,
                     outcomeUnknown: result.outcomeUnknown,
+                    backendTier: result.backendTier,
+                    cellHistory: [...result.cellHistory],
                 },
             },
         }, "session.solve");

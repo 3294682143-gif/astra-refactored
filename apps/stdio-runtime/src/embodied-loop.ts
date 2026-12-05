@@ -17,7 +17,10 @@ import {
   type EmbodiedBudgetPolicy,
   type EmbodiedObligation,
 } from "@astra/protocol";
-import { SessionLog } from "@astra/runtime-core";
+import { AgentSession, SessionLog } from "@astra/runtime-core";
+import { CoreEffectGate } from "@astra/math-gateway";
+import { CoreR0PanelSession } from "@astra/math-review";
+import { CoreMonotonicRepairGate } from "@astra/math-audit";
 import {
   EmbodiedDomainPlugin,
   evaluateEmbodiedClosureDefects,
@@ -34,6 +37,10 @@ export interface EmbodiedPorts {
   executeCell(input: { sessionId: string; code: string; taskFamily?: string; seed?: number }): Promise<unknown> | unknown;
   verifyScene(input: { sessionId: string; obligationIds?: readonly string[] }): Promise<unknown> | unknown;
   distillSkill(input: { sessionId: string; taskFamily: string; skillName: string; provenance?: string }): Promise<unknown> | unknown;
+  /** Exact math asset execution shared with the math domain (MATH_EMBODIED_HYBRID). */
+  mathAsset?(input: { assetId: string; input?: unknown; target?: unknown }): Promise<unknown> | unknown;
+  /** Frozen same-tier RSI skill attempt on a fresh layout, followed by verification. */
+  tryRsiReuse?(input: { sessionId: string; taskFamily: string; backendTier?: string | null; seed?: number }): Promise<unknown> | unknown;
 }
 
 export interface EmbodiedLoopOptions {
@@ -112,11 +119,13 @@ export interface EmbodiedRunResult {
   readonly r0Revisions: number;
   readonly outcomeUnknown: boolean;
   readonly backendTier: string | null;
+  /** Complete model-authored cells, untruncated for deterministic replay. */
+  readonly cellHistory: readonly string[];
   readonly sessionLog: SessionLog;
 }
 
 interface ExecutorAction {
-  action: "precheck" | "cell" | "verify" | "finish" | "unsolved";
+  action: "precheck" | "cell" | "verify" | "finish" | "unsolved" | "math_asset";
   code?: string;
   arm?: string;
   target_xyz?: readonly number[];
@@ -124,6 +133,10 @@ interface ExecutorAction {
   yaw?: number;
   repair?: EmbodiedActionDiff;
   summary?: string;
+  /** Exact math asset execution (no physical success is inferred from it). */
+  assetId?: string;
+  input?: unknown;
+  binding?: unknown;
 }
 
 function extractFirstJsonObject(text: string): string | null {
@@ -224,8 +237,20 @@ export async function runEmbodiedAgentLoop(
   let prechecks = 0;
   let r0Revisions = 0;
   let outcomeUnknown = false;
-  let locked = false;
-  const precheckCache = new Map<string, unknown>();
+  const cellHistory: string[] = [];
+  const modelSession = new AgentSession({
+    sessionId,
+    problemHash: "0".repeat(64),
+    maxModelCalls: 256,
+    maxEffects: 2,
+    remainingMs: 3_600_000,
+    effectCapacity: 6,
+    traceCapacity: 128,
+  });
+  const effectGate = new CoreEffectGate<ExecutorAction, any>({
+    toolCacheable: (action: ExecutorAction) => action.action === "precheck",
+  });
+  const repairGate = new CoreMonotonicRepairGate(validateEmbodiedMonotonicRepair);
 
   // M1: compile the embodied obligation DAG + initial read-only observation.
   let contract: EmbodiedContractView = EmbodiedDomainPlugin.compileContract(problem) as EmbodiedContractView;
@@ -238,6 +263,72 @@ export async function runEmbodiedAgentLoop(
     includeImages: false,
   });
   const initialScene = Array.isArray(initObs?.scene_summary) ? initObs.scene_summary : [];
+  const backendProfile = initObs?.backend_profile ?? {};
+  const armConstraint = backendProfile.arm_mode === "single"
+    ? "This is a SINGLE Franka arm: always use arm='left'; home('both') folds to the initial pose."
+    : "Dual-arm ARX-X5: assign arm='left'|'right' per motion; home('both').";
+  const routeAdvice = EmbodiedDomainPlugin.routeKnowledgeAndTools(contract, [], []);
+  const selfCert = EmbodiedDomainPlugin.extractSelfCertificate(null);
+  if (selfCert.accepted) throw new Error("self certificate cannot close physical obligations");
+  sessionLog.append("ROUTE", { tools: routeAdvice.toolNames, ragTags: routeAdvice.ragTags });
+  let verification: any = null;
+  let finalStatus: "SOLVED" | "WITHHELD" | null = null;
+  let backendTier: string | null = typeof initObs?.backend_tier === "string" ? initObs.backend_tier : null;
+
+  // Reuse runs before planning. The trusted Host executes a certified skill in
+  // an isolated fresh-layout session and returns that session's verification.
+  if (initObs?.outcome === "OUTCOME_UNKNOWN") {
+    outcomeUnknown = true;
+    sessionLog.append("FINAL", { status: "WITHHELD", reason: "initial observation unknown" });
+    return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, backendTier, cellHistory: [...cellHistory], sessionLog };
+  }
+  if (ports.tryRsiReuse !== undefined) {
+    let reused: any;
+    try {
+      reused = await ports.tryRsiReuse({
+        sessionId,
+        taskFamily: options.taskFamily ?? contract.goalKind,
+        backendTier,
+        ...(options.seed !== undefined ? { seed: options.seed } : {}),
+      });
+    } catch {
+      outcomeUnknown = true;
+      sessionLog.append("RSI_REUSE", { solved: false, outcomeUnknown: true });
+      sessionLog.append("FINAL", { status: "WITHHELD", reason: "reuse transport outcome unknown" });
+      return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, backendTier, cellHistory: [...cellHistory], sessionLog };
+    }
+    const rawReusedHistory: unknown[] = Array.isArray(reused?.cell_history) ? reused.cell_history : [];
+    const reusedHistory = rawReusedHistory.filter((code: unknown): code is string =>
+      typeof code === "string" && code.trim().length > 0 && new TextEncoder().encode(code).length <= 1200);
+    const reuseHistoryComplete = reusedHistory.length === rawReusedHistory.length;
+    if (reused?.outcome === "OUTCOME_UNKNOWN"
+      || reused?.verification?.outcome === "OUTCOME_UNKNOWN") {
+      outcomeUnknown = true;
+      cells = reusedHistory.length;
+      cellHistory.push(...reusedHistory);
+      sessionLog.append("RSI_REUSE", { solved: false, outcomeUnknown: true });
+      sessionLog.append("FINAL", { status: "WITHHELD", reason: "reuse cell outcome unknown" });
+      return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, backendTier, cellHistory: [...cellHistory], sessionLog };
+    }
+    const reusedVerification = reused?.verification;
+    if (reused?.solved === true
+      && reuseHistoryComplete
+      && reusedVerification?.judge?.solved === true
+      && openObligationsOf(reusedVerification).length === 0) {
+      verification = reusedVerification;
+      finalStatus = "SOLVED";
+      cells = reusedHistory.length;
+      cellHistory.push(...reusedHistory);
+      backendTier = typeof reused.backend_tier === "string"
+        ? reused.backend_tier
+        : reusedVerification?.backend_tier ?? backendTier;
+      sessionLog.append("RSI_REUSE", { solved: true, attempted: reused.attempted ?? 1 });
+      sessionLog.append("FINAL", { status: "SOLVED", openObligations: [], outcomeUnknown });
+      return { status: "SOLVED", strictAcceptance: "PERFORMED", openObligations: [], defects, cells, prechecks, r0Revisions, outcomeUnknown, backendTier, cellHistory: [...cellHistory], sessionLog };
+    }
+    sessionLog.append("RSI_REUSE", { solved: false, reason: reused?.reason ?? "fresh verification not closed" });
+  }
+
   const initialPlanReply = await ports.generate({
     role: "planner",
     prompt: `${EMBODIED_PLANNER_PROMPT}\n\n${layoutContract}`,
@@ -246,63 +337,59 @@ export async function runEmbodiedAgentLoop(
   let planText = initialPlanReply.text ?? "";
   sessionLog.append("M1_PLAN", { chars: planText.length });
 
-  // R0: three isolated safety reviewers, bounded revisions with real feedback.
+  // R0: the shared bounded three-role panel, not a hand-written bare loop.
   const rolePrompts = EmbodiedDomainPlugin.buildR0RolePrompts(contract);
   const maxRevisions = options.maxR0Revisions ?? 1;
+  const r0Panel = new CoreR0PanelSession({
+    roles: Object.keys(rolePrompts), parse: parseR0Verdict, maxRevisions,
+  });
   for (;;) {
-    const reviews: Record<string, "PASS" | "ISSUES"> = {};
-    const r0Feedback: Record<string, string> = {};
-    for (const [role, spec] of Object.entries(rolePrompts)) {
+    const revision = r0Panel.revision();
+    const outcome = await r0Panel.reviewRound(async (role: string, rev: number) => {
       const reply = await ports.generate({
         role,
-        prompt: spec.prompt,
-        context: { contract, plan: planText, layoutContract, initialScene, revision: r0Revisions },
+        prompt: rolePrompts[role]!.prompt,
+        context: { contract, plan: planText, layoutContract, initialScene, revision: rev, backendProfile },
       });
-      const verdict = parseR0Verdict(reply.text);
-      reviews[role] = verdict;
-      if (verdict === "ISSUES") {
-        const trimmed = typeof reply.text === "string" ? reply.text.trim() : "";
-        r0Feedback[role] = trimmed
-          ? trimmed.slice(0, 1200)
-          : "<empty or malformed reply: missing first-line VERDICT: PASS/ISSUES>";
-      }
-      sessionLog.append("R0_REVIEW", { role, verdict, revision: r0Revisions });
-    }
-    const issues = Object.values(reviews).some((verdict) => verdict === "ISSUES");
-    if (!issues) break;
-    if (r0Revisions >= maxRevisions) {
+      sessionLog.append("R0_REVIEW", { role, verdict: parseR0Verdict(reply.text), revision: rev });
+      return reply.text;
+    });
+    r0Revisions = revision;
+    if (outcome.approved) break;
+    if (outcome.exhausted) {
       sessionLog.append("FINAL", { status: "WITHHELD", reason: "R0 safety issues unresolved" });
-      return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, backendTier: null, sessionLog };
+      return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, backendTier, cellHistory: [...cellHistory], sessionLog };
     }
-    r0Revisions += 1;
-    contract = { ...contract, instruction: `${problem} (R0 revision ${r0Revisions}: apply the safety corrections)` };
+    contract = { ...contract, instruction: `${problem} (R0 revision ${revision + 1}: apply the safety corrections)` };
     sessionLog.append("CONTRACT_REVISED", {
       domain: "embodied",
-      version: r0Revisions + 1,
+      version: revision + 2,
       reason: "R0 safety issues",
-      failedRoles: Object.keys(r0Feedback),
+      failedRoles: Object.keys(outcome.feedback),
     });
     const revisedReply = await ports.generate({
       role: "planner",
       prompt:
         `${EMBODIED_PLANNER_PROMPT}\n\nThe following R0 reviewer(s) raised ISSUES: ` +
-        `${Object.keys(r0Feedback).join(", ")}. Revise the plan to concretely resolve EVERY finding ` +
+        `${Object.keys(outcome.feedback).join(", ")}. Revise the plan to concretely resolve EVERY finding ` +
         `in r0Feedback while keeping passing safety controls.\n\n${layoutContract}`,
-      context: { contract, previousPlan: planText, r0Feedback, layoutContract, initialScene, revision: r0Revisions },
+      context: { contract, previousPlan: planText, r0Feedback: outcome.feedback, layoutContract, initialScene, revision: revision + 1 },
     });
     planText = revisedReply.text ?? "";
   }
 
-  let verification: any = null;
-  let finalStatus: "SOLVED" | "WITHHELD" | null = null;
   const executorPrompt = (observations: unknown[], lastVerify: unknown) =>
     `Task: ${problem}\n${layoutContract}\nObligations: ${EMBODIED_OBLIGATION.join(",")}\n` +
     `Budget: cells ${cells}/${budget.maxCells}, prechecks ${prechecks}/${budget.maxPrechecks}\n` +
     `Recent observations: ${JSON.stringify(observations.slice(-4))}\n` +
     `Last verify digest: ${JSON.stringify(lastVerify)}\n` +
-    `Answer with one JSON action per turn — a SINGLE compact JSON object, no markdown fences, no prose: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved", ...}. ` +
+    `Answer with one JSON action per turn — a SINGLE compact JSON object, no markdown fences, no prose: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved"|"math_asset", ...}. ` +
+    `${armConstraint} ` +
+    `ATOMIC SHORT CELLS: one cell performs exactly ONE sub-stage (locate/approach, grasp+lift, carry+release, home); ` +
+    `code < 600 chars and wall time < 12 s; never put a whole pick-place sequence into one cell. ` +
+    `For math_equation tasks use action="math_asset" with assetId="solve_linear" and input={a,b,c}; ` +
+    `its result is computational evidence only and never closes physical obligations. ` +
     `Keep each cell's code under 1200 characters (split long tasks across multiple cells). ` +
-    `set_gripper takes arm='left'|'right' only; home takes 'left'|'right'|'both'. ` +
     `If lastVerify.solved is true and lastVerify.open_obligations is empty, DO NOT call verify again — ` +
     `immediately output {"action":"finish","status":"success"}. ` +
     `If two consecutive verify calls still return open obligations, issue a repair cell or precheck ` +
@@ -317,7 +404,6 @@ export async function runEmbodiedAgentLoop(
   let turns = 0;
   let consecutiveVerifies = 0;
   let parseFailures = 0;
-  let backendTier: string | null = null;
   while (finalStatus === null && cells <= budget.maxCells && turns < maxTurns) {
     turns += 1;
     // Read-only verify digest (kept in lock-step with the Python executor): the
@@ -330,11 +416,19 @@ export async function runEmbodiedAgentLoop(
           consecutive_verifies: consecutiveVerifies,
         }
       : null;
-    const proposal = await ports.generate({
-      role: "executor",
-      prompt: executorPrompt(observations, lastVerify),
-      context: { contract, layoutContract, plan: planText, initialScene, cells, prechecks, last_verify: lastVerify },
-    });
+    const modelRequestId = modelSession.reserveModel("WORK");
+    let proposal: { text: string };
+    try {
+      proposal = await ports.generate({
+        role: "executor",
+        prompt: executorPrompt(observations, lastVerify),
+        context: { contract, layoutContract, plan: planText, initialScene, cells, prechecks, last_verify: lastVerify, backendProfile },
+      });
+      modelSession.settleModel(modelRequestId, "COMPLETE");
+    } catch (error) {
+      modelSession.settleModel(modelRequestId, "ERROR");
+      throw error;
+    }
     const action = parseAction(proposal.text);
     if (action === null) {
       // Real VLMs occasionally emit truncated/unparseable JSON: feed the failure
@@ -356,9 +450,25 @@ export async function runEmbodiedAgentLoop(
       continue;
     }
     if (action.repair) {
-      const verdict = validateEmbodiedMonotonicRepair(defects, [], action.repair);
+      const verdict = repairGate.check(defects, [], action.repair);
       sessionLog.append("REPAIR", { admitted: verdict.admitted, reason: verdict.reason });
       if (!verdict.admitted) continue;  // rejected repairs never reach the hardware
+    }
+    if (action.action === "math_asset") {
+      if (ports.mathAsset === undefined) {
+        defects.push({ kind: "MATH_ASSET_UNAVAILABLE", detail: "mathAsset port is unavailable" });
+        continue;
+      }
+      const result: any = await ports.mathAsset({
+        assetId: action.assetId ?? "",
+        input: action.input,
+      });
+      observations.push(result);
+      sessionLog.append("MATH_ASSET", { assetId: action.assetId ?? null, result });
+      if (result?.status === "ERROR" || result?.error) {
+        defects.push({ kind: "MATH_ASSET_ERROR", detail: String(result?.error ?? result?.status) });
+      }
+      continue;
     }
     if (action.action === "precheck") {
       if (prechecks >= budget.maxPrechecks) {
@@ -368,11 +478,18 @@ export async function runEmbodiedAgentLoop(
       const pitch = Math.round(Number(action.pitch ?? 45));
       const yaw = Math.round(Number(action.yaw ?? 0));
       const key = JSON.stringify([action.arm, action.target_xyz, pitch, yaw]);
-      const cacheHit = precheckCache.has(key);
-      let result = precheckCache.get(key);
-      if (result === undefined) {
+      const admission = effectGate.admit(key, action);
+      const cacheHit = admission.status === "CACHED";
+      let result = admission.receipt;
+      if (!cacheHit) {
         result = await ports.precheck({ sessionId, arm: action.arm, target_xyz: action.target_xyz, pitch, yaw });
-        precheckCache.set(key, result);  // side-effect-free precheck MAY be cached
+        const outcome = (result as any)?.outcome
+          ?? ((result as any)?.error || (result as any)?.isError ? "ERROR" : "COMPLETE");
+        effectGate.settle(key, outcome, result, action);
+        if (outcome === "OUTCOME_UNKNOWN") {
+          outcomeUnknown = true;
+          finalStatus = "WITHHELD";
+        }
       }
       prechecks += 1;
       observations.push(result);
@@ -388,7 +505,7 @@ export async function runEmbodiedAgentLoop(
       continue;
     }
     if (action.action === "cell") {
-      if (locked) {
+      if (effectGate.locked()) {
         // R-3: after OUTCOME_UNKNOWN no stateful dispatch is ever replayed.
         continue;
       }
@@ -396,7 +513,16 @@ export async function runEmbodiedAgentLoop(
         defects.push({ kind: "BUDGET_OVERRUN", detail: "cell budget exhausted" });
         break;
       }
-      const code = action.code ?? "";
+      if (typeof action.code !== "string" || action.code.trim().length === 0
+        || new TextEncoder().encode(action.code).length > 1200) {
+        defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: "cell code must be non-empty and at most 1200 UTF-8 bytes" });
+        observations.push({ error: "invalid_cell", hint: "Split the action into atomic cells of at most 1200 UTF-8 bytes." });
+        continue;
+      }
+      const code = action.code;
+      const admission = effectGate.admit(`cell-${cells + 1}`, action);
+      if (admission.status === "CACHED") throw new Error("physical cells must never be cached");
+      const defectsBefore = [...defects];
       const result: any = await ports.executeCell({
         sessionId,
         code,
@@ -405,11 +531,16 @@ export async function runEmbodiedAgentLoop(
       });
       cells += 1;
       consecutiveVerifies = 0;
+      cellHistory.push(code);
+      const cellOutcome = result?.outcome
+        ?? (result?.error || result?.isError || result?.exception || result?.refused ? "ERROR" : "COMPLETE");
+      effectGate.settle(`cell-${cells}`, cellOutcome, result, action);
       if (typeof result?.backend_tier === "string") backendTier = result.backend_tier;
       observations.push(result);
       sessionLog.append("PYTHON_CELL", {
         cellIndex: cells,
-        code: code.slice(0, 512),
+        codeChars: [...code].length,
+        codeBytes: new TextEncoder().encode(code).length,
         stdout: String(result?.stdout ?? "").slice(0, 512),
         stderr: String(result?.stderr ?? "").slice(0, 256),
         exception: result?.exception ?? null,
@@ -426,9 +557,17 @@ export async function runEmbodiedAgentLoop(
         ...(typeof result?.arms_homed === "boolean" ? { armsHomed: result.arms_homed } : {}),
       });
       defects.push(...evaluateEmbodiedClosureDefects(null, [result]));
+      if (action.repair) {
+        const childDefects = defects.filter((defect) => !defectsBefore.includes(defect));
+        const hazardVerdict = repairGate.check(defectsBefore, childDefects, action.repair);
+        if (!hazardVerdict.admitted) {
+          defects.push({ kind: "REPAIR_HAZARD_REJECTED", detail: hazardVerdict.reason });
+          finalStatus = "WITHHELD";
+          break;
+        }
+      }
       if (result?.outcome === "OUTCOME_UNKNOWN") {
         outcomeUnknown = true;
-        locked = true;  // latch: the run can only end honestly, never replay
         break;
       }
       continue;
@@ -437,13 +576,21 @@ export async function runEmbodiedAgentLoop(
       verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
       consecutiveVerifies += 1;
       observations.push(verification);
+      if (verification?.outcome === "OUTCOME_UNKNOWN") {
+        outcomeUnknown = true;
+        finalStatus = "WITHHELD";
+        break;
+      }
       continue;
     }
     if (action.action === "finish") {
       verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
       if (typeof verification?.backend_tier === "string") backendTier = verification.backend_tier;
       const open = openObligationsOf(verification);
-      if (open.length === 0 && verification?.judge?.solved === true) {
+      if (verification?.outcome === "OUTCOME_UNKNOWN") {
+        outcomeUnknown = true;
+        finalStatus = "WITHHELD";
+      } else if (open.length === 0 && verification?.judge?.solved === true) {
         finalStatus = "SOLVED";
       } else {
         finalStatus = "WITHHELD";
@@ -473,8 +620,15 @@ export async function runEmbodiedAgentLoop(
       ...(options.distillProvenance ? { provenance: options.distillProvenance } : {}),
     });
     sessionLog.append("RSI_DISTILL", { admitted: distilled?.admitted === true, skill: distilled?.skill_sha256 ?? null });
+    if (distilled?.outcome === "OUTCOME_UNKNOWN") {
+      outcomeUnknown = true;
+      finalStatus = "WITHHELD";
+    }
   }
-  const status: "SOLVED" | "WITHHELD" = finalStatus === "SOLVED" && open.length === 0 ? "SOLVED" : "WITHHELD";
+  const status: "SOLVED" | "WITHHELD" = finalStatus === "SOLVED"
+    && !outcomeUnknown && open.length === 0 && verification?.judge?.solved === true
+    ? "SOLVED"
+    : "WITHHELD";
   sessionLog.append("FINAL", { status, openObligations: open, outcomeUnknown });
   return {
     status,
@@ -486,6 +640,7 @@ export async function runEmbodiedAgentLoop(
     r0Revisions,
     outcomeUnknown,
     backendTier,
+    cellHistory: [...cellHistory],
     sessionLog,
   };
 }

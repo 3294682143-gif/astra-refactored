@@ -48,13 +48,15 @@ test("v1.5 frames allow finite floats, older versions do not", () => {
 });
 
 test("v1.5 method whitelist extends the frozen v1.4 nine", () => {
-  assert.equal(AGENT_HOST_V15_EMBODIED_METHODS.length, 14);
+  assert.equal(AGENT_HOST_V15_EMBODIED_METHODS.length, 16);
   assert.deepEqual([...AGENT_HOST_V15_EMBODIED_METHODS].slice(9), [
     "embodied.observe",
     "embodied.kinematic_precheck",
     "embodied.cell_execute",
     "embodied.verify_scene",
     "embodied.distill_skill",
+    "embodied.try_rsi_reuse",
+    "embodied.math_asset",
   ]);
   assert.equal(AGENT_HOST_V15_EMBODIED_VERSION, "1.5-embodied-agentarts");
 });

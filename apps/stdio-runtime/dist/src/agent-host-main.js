@@ -48,7 +48,18 @@ export function startAgentHost(startedAt = performance.now()) {
         return;
     }
     started = true;
-    const manifest = loadManifest();
+    let manifest;
+    try {
+        manifest = loadManifest();
+    }
+    catch (error) {
+        const code = error instanceof Error && error.message === "VERSION_MISMATCH"
+            ? "VERSION_MISMATCH"
+            : "MANIFEST_INVALID";
+        process.stderr.write(`${code}\n`);
+        process.exitCode = 1;
+        return;
+    }
     const codec = {
         parse: (bytes) => parseAgentHostFrame(bytes, manifest),
         payload: (method, side, value) => agentHostPayload(manifest, method, side, value),

@@ -15,6 +15,8 @@ EMBODIED_METHOD_MAP = {
     "embodied.cell_execute": "embodied_python_cell",
     "embodied.verify_scene": "embodied_verify_scene",
     "embodied.distill_skill": "embodied_distill_skill",
+    "embodied.try_rsi_reuse": "embodied_try_rsi_reuse",
+    "embodied.math_asset": "zygos_math_asset",
 }
 
 #: TS camelCase -> Python snake_case for the keys that differ.
@@ -25,6 +27,8 @@ _PARAM_MAP = {
     "obligationIds": "obligation_ids",
     "imagesPolicy": "images_policy",
     "includeImages": "include_images",
+    "backendTier": "backend_tier",
+    "assetId": "asset_id",
 }
 
 
@@ -40,7 +44,13 @@ class EmbodiedHostBridge:
 
     @staticmethod
     def _adapt(params: dict) -> dict:
-        return {_PARAM_MAP.get(key, key): value for key, value in params.items()}
+        adapted = {}
+        for key, value in params.items():
+            mapped = _PARAM_MAP.get(key, key)
+            if mapped in adapted and adapted[mapped] != value:
+                raise ValueError(f"conflicting aliases for {mapped}")
+            adapted[mapped] = value
+        return adapted
 
     def close(self) -> None:
         self.service.close()

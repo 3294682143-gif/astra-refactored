@@ -6,13 +6,15 @@ budget clamps, monotone repair and honest WITHHELD delivery.  The planner is
 injected (MaasPlanner in production, scripted in offline tests); every physical
 action goes through ZygosEmbodiedMcpService only (R-1/R-2/R-3).
 
-This Python executor is the AgentArts runtime path: self-contained, no Node
-requirement, ARM64-friendly.  The TS loop remains the control-plane reference
-sharing the same obligation/evidence/budget contract.
+This deprecated Python executor remains only as an offline compatibility
+reference. The TypeScript loop is the authoritative AgentArts control plane;
+new live runs must use ``user_agent.ReasoningAgent(engine="ts")`` so the Python
+Host and Node runtime share one governance path.
 """
 from __future__ import annotations
 
 import json
+import warnings
 from dataclasses import dataclass, field
 
 from python.astra_embodied.mcp_server import OBLIGATIONS, ZygosEmbodiedMcpService
@@ -234,6 +236,16 @@ def validate_monotonic_repair(repair: dict | None, *, has_witness_defect: bool) 
     return True, f"monotone repair on {repair['witness']} changed {changed}"
 
 
+def deprecated(cls):
+    """Mark the Python second control loop as legacy-only; TS is authoritative."""
+    cls.__deprecated__ = True
+    cls.__doc__ = ("DEPRECATED: legacy compatibility path; the authoritative control loop is "
+                   "apps/stdio-runtime/src/embodied-loop.ts. Do not add features here.\n"
+                   + (cls.__doc__ or ""))
+    return cls
+
+
+@deprecated
 class EmbodiedExecutor:
     def __init__(self, service: ZygosEmbodiedMcpService | None = None, planner=None, *,
                  max_cells: int = 24, max_prechecks: int = 32, max_r0_revisions: int = 1,
