@@ -106,7 +106,7 @@ def main() -> int:
             "backendTier": {"type": ["string", "null"], "minLength": 1, "maxLength": 64},
             "cellHistory": {
                 "type": "array", "maxItems": 40,
-                "items": {"type": "string", "minLength": 1, "maxLength": 1200},
+                "items": {"type": "string", "minLength": 1, "maxLength": 8192},
             },
         },
     }

@@ -299,7 +299,7 @@ export async function runEmbodiedAgentLoop(
     }
     const rawReusedHistory: unknown[] = Array.isArray(reused?.cell_history) ? reused.cell_history : [];
     const reusedHistory = rawReusedHistory.filter((code: unknown): code is string =>
-      typeof code === "string" && code.trim().length > 0 && new TextEncoder().encode(code).length <= 1200);
+      typeof code === "string" && code.trim().length > 0 && new TextEncoder().encode(code).length <= 8192);
     const reuseHistoryComplete = reusedHistory.length === rawReusedHistory.length;
     if (reused?.outcome === "OUTCOME_UNKNOWN"
       || reused?.verification?.outcome === "OUTCOME_UNKNOWN") {

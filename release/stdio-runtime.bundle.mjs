@@ -25454,7 +25454,7 @@ async function runEmbodiedAgentLoop(problem, sessionId, options, ports) {
       return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, backendTier, cellHistory: [...cellHistory], sessionLog };
     }
     const rawReusedHistory = Array.isArray(reused?.cell_history) ? reused.cell_history : [];
-    const reusedHistory = rawReusedHistory.filter((code) => typeof code === "string" && code.trim().length > 0 && new TextEncoder().encode(code).length <= 1200);
+    const reusedHistory = rawReusedHistory.filter((code) => typeof code === "string" && code.trim().length > 0 && new TextEncoder().encode(code).length <= 8192);
     const reuseHistoryComplete = reusedHistory.length === rawReusedHistory.length;
     if (reused?.outcome === "OUTCOME_UNKNOWN" || reused?.verification?.outcome === "OUTCOME_UNKNOWN") {
       outcomeUnknown = true;

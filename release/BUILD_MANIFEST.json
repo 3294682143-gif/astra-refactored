@@ -4,8 +4,8 @@
   "engine": "ts",
   "schemaVersion": "1.4-unified-math-assets",
   "source": {
-    "commit": "0be39febbec5da365279a0487b531c3caccebf70",
-    "tree": "06e34a3c9b268a7cc9504a335eda3fb87fe3d226"
+    "commit": "d89ab4857c441d214e2369247f74b3e22fb3cb2b",
+    "tree": "83f171c6f3ef4ed70f3845f5965cc3d384c4bb33"
   },
   "js": [
     {
@@ -40,7 +40,7 @@
     },
     "protocolSchemaV15Embodied": {
       "path": "packages/protocol/schema/agent-host-v15-embodied.schema.json",
-      "sha256": "c76f7d98b7d782631c10c3f503317b7ba1aead1cd0a632cbff6d8224182c5a00"
+      "sha256": "f556d3bd16fa04244baeabc5a8049f7efff1e455803df13bff70d1535b905cff"
     },
     "protocolLegacySchema": {
       "path": "packages/protocol/schema/agent-host-v13.schema.json",
@@ -82,7 +82,7 @@
   "bundle": {
     "bundle": {
       "path": "release/stdio-runtime.bundle.mjs",
-      "sha256": "dbd9988951d3dc0e1787575c18456c3f941ca59dac6ea46bca771283e4026f62"
+      "sha256": "748a3c71f1299dc86e8d7d0821ba3cba01bf83e34ae476d58e2cf69c574be058"
     },
     "bundleSchema": {
       "path": "release/schema/agent-host-v14.schema.json",
@@ -94,7 +94,7 @@
     },
     "bundleSchemaV15Embodied": {
       "path": "release/schema/agent-host-v15-embodied.schema.json",
-      "sha256": "c76f7d98b7d782631c10c3f503317b7ba1aead1cd0a632cbff6d8224182c5a00"
+      "sha256": "f556d3bd16fa04244baeabc5a8049f7efff1e455803df13bff70d1535b905cff"
     },
     "bundleLegacySchema": {
       "path": "release/schema/agent-host-v13.schema.json",

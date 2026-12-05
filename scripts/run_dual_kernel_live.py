@@ -64,6 +64,78 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def _client_accounting(client) -> tuple[int | None, int | None]:
+    """Read the client's real journal without estimating or double-counting."""
+    snapshot = getattr(client, "snapshot", None)
+    if not callable(snapshot):
+        return None, None
+    try:
+        records = snapshot()
+    except Exception:
+        return None, None
+    if not isinstance(records, list):
+        return None, None
+    settled = {}
+    for row in records:
+        if not isinstance(row, dict):
+            continue
+        key = (row.get("sessionId"), row.get("requestId"))
+        if all(isinstance(part, str) and part for part in key):
+            settled[key] = row
+    total_tokens = 0
+    remote_rows = False
+    for row in settled.values():
+        if row.get("state") not in ("REMOTE_TERMINAL_CONFIRMED", "OUTCOME_UNKNOWN"):
+            continue
+        remote_rows = True
+        usage = row.get("usage")
+        if not isinstance(usage, dict) or type(usage.get("total_tokens")) is not int:
+            return len(settled), None
+        total_tokens += usage["total_tokens"]
+    return len(settled), total_tokens if remote_rows or not settled else None
+
+
+def _run_accounting(result: dict, client) -> tuple[int | None, int | None]:
+    """Prefer exact run metrics, then real top-level usage and client journal."""
+    run_metrics = result.get("metrics") if isinstance(result.get("metrics"), dict) else {}
+    logical = run_metrics.get("logical_model_calls")
+    total_tokens = run_metrics.get("total_tokens")
+    exact_tokens = run_metrics.get("exact_tokens")
+    if (total_tokens is None and type(exact_tokens) is int
+            and run_metrics.get("is_token_estimated") is not True
+            and not run_metrics.get("unknown_usage_requests", 0)):
+        total_tokens = exact_tokens
+    if logical is None:
+        logical = result.get("logicalModelCalls")
+    if logical is None:
+        logical = result.get("modelCalls")
+    usage = result.get("tokenUsage")
+    if not isinstance(usage, dict):
+        usage = result.get("usage")
+    if (total_tokens is None and isinstance(usage, dict)
+            and type(usage.get("total_tokens")) is int):
+        total_tokens = usage["total_tokens"]
+    if logical is None or total_tokens is None:
+        client_logical, client_tokens = _client_accounting(client)
+        if logical is None:
+            logical = client_logical
+        if total_tokens is None:
+            total_tokens = client_tokens
+    return logical, total_tokens
+
+
+def _rsi_reused(result: dict) -> bool:
+    rows = (result.get("events") or result.get("sessionLog")
+            or result.get("session_log") or [])
+    for row in rows:
+        if not isinstance(row, dict) or row.get("kind") != "RSI_REUSE":
+            continue
+        data = row.get("data") or row.get("payload") or {}
+        if isinstance(data, dict) and data.get("solved") is True:
+            return True
+    return False
+
+
 def main() -> int:
     args = parse_args()
     if args.model:
@@ -71,7 +143,7 @@ def main() -> int:
 
         os.environ["MODEL_NAME"] = args.model
     import user_agent
-    from mathagent.user_client import create_maas_client_from_env
+    from mathagent.huawei_maas_client import create_maas_client_from_env
 
     problem = (TASK_PROMPTS.get(args.task_family) if args.backend != "libero"
                else None) or _libero_instruction(args.task_family)
@@ -112,6 +184,7 @@ def main() -> int:
                 data = row.get("data") or row.get("payload") or {}
                 if data.get("code"):
                     cell_history.append(data["code"])
+    logical_model_calls, total_tokens = _run_accounting(result, client)
     metrics = {
         "status": result.get("runStatus") or result.get("status"),
         "strictAcceptance": result.get("strictAcceptance"),
@@ -126,9 +199,8 @@ def main() -> int:
         "seed": args.seed,
         "model": model_name,
         "elapsed_s": elapsed_s,
-        "logical_model_calls": result.get("modelCalls") or result.get("logicalModelCalls"),
-        "total_tokens": (result.get("tokenUsage") or result.get("usage") or {}).get("total_tokens")
-        if isinstance(result.get("tokenUsage") or result.get("usage"), dict) else None,
+        "logical_model_calls": logical_model_calls,
+        "total_tokens": total_tokens,
         "cell_count": len(cell_history),
     }
     tag = f"{args.backend}_{args.task_family.replace(':', '_')}_s{args.seed}"
@@ -146,14 +218,22 @@ def main() -> int:
 
     reuse_summary = None
     if args.verify_rsi_reuse and metrics["status"] == "SOLVED":
+        reuse_client = create_maas_client_from_env()
         reuse_agent = user_agent.ReasoningAgent(
-            client=client, engine="ts", domain="embodied", backend=args.backend,
+            client=reuse_client, engine="ts", domain="embodied", backend=args.backend,
             task_family=args.task_family, seed=42, max_r0=args.max_r0, problem_seconds=300,
         )
         reuse_started = time.perf_counter()
         reuse = reuse_agent.solve(problem)
-        reuse_summary = {"status": reuse.get("runStatus") or reuse.get("status"),
-                         "seed": 42, "elapsed_s": round(time.perf_counter() - reuse_started, 3)}
+        reuse_logical, reuse_tokens = _run_accounting(reuse, reuse_client)
+        reuse_summary = {
+            "status": reuse.get("runStatus") or reuse.get("status"),
+            "seed": 42,
+            "elapsed_s": round(time.perf_counter() - reuse_started, 3),
+            "logical_model_calls": reuse_logical,
+            "total_tokens": reuse_tokens,
+            "rsi_reused": _rsi_reused(reuse),
+        }
         print("RSI_REUSE:", json.dumps(reuse_summary), flush=True)
         metrics["rsi_reuse"] = reuse_summary
 

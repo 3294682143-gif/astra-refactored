@@ -260,6 +260,27 @@ test("Phase1: certified RSI reuse solves with zero planner or executor calls", a
   assert.equal(result.backendTier, "tier2_libero_mujoco");
 });
 
+test("Phase2: a certified RSI skill larger than 1200 bytes is reused intact", async () => {
+  const { ports, calls } = portsFor({});
+  let modelCalls = 0;
+  ports.generate = () => {
+    modelCalls += 1;
+    return { text: "VERDICT: PASS" };
+  };
+  const certifiedSkill = `# ${"x".repeat(2500)}\nrun(robo)`;
+  ports.tryRsiReuse = () => ({
+    solved: true,
+    backend_tier: "tier2_mujoco",
+    verification: VERIFY_OK,
+    cell_history: [certifiedSkill],
+  });
+  const result = await runEmbodiedAgentLoop("stack the blocks", "s-reuse-2500", {}, ports);
+  assert.equal(result.status, "SOLVED");
+  assert.equal(modelCalls, 0);
+  assert.equal(calls.cells, 0);
+  assert.deepEqual(result.cellHistory, [certifiedSkill]);
+});
+
 test("Phase1: a repair introducing a new collision is rejected from real child defects", async () => {
   const repair = { witness: "ik failure", changedVariables: ["pitch"] };
   const { ports } = portsFor({
