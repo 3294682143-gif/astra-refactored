@@ -618,6 +618,7 @@ class AgentRuntime:
         max_prechecks=32,
         task_family="stack_blocks",
         seed=0,
+        backend=None,
     ):
         if not _is_int(max_model_calls) or not 0 <= max_model_calls <= 256:
             raise ValueError("invalid max_model_calls")
@@ -669,6 +670,9 @@ class AgentRuntime:
         self.max_prechecks = max_prechecks
         self.task_family = task_family.strip()
         self.seed = seed
+        if backend is not None and backend not in ("cpu", "mujoco", "libero", "auto"):
+            raise ValueError("invalid backend")
+        self.backend = backend
         self.max_model_calls = max_model_calls
         self.max_work_units = max_work_units
         self.max_effects = max_effects
@@ -946,6 +950,7 @@ class AgentRuntime:
             max_prechecks=min(max(0, int(options.get("maxPrechecks", 32))), 64),
             task_family=str(options.get("taskFamily", "stack_blocks")),
             seed=int(options.get("seed", 0)),
+            backend=self.backend,
         )
         proc = None
         reaped = False
@@ -1003,6 +1008,7 @@ class AgentRuntime:
                 init["taskFamily"] = host.task_family
                 init["seed"] = host.seed
                 init["maxR0"] = host.max_r0
+                init["backend"] = self.backend or "auto"
             solve = {
                 **common,
                 "problem": problem,

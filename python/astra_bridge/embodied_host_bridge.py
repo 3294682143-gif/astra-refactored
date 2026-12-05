@@ -29,8 +29,8 @@ _PARAM_MAP = {
 
 
 class EmbodiedHostBridge:
-    def __init__(self, service: ZygosEmbodiedMcpService | None = None):
-        self.service = service or ZygosEmbodiedMcpService()
+    def __init__(self, service: ZygosEmbodiedMcpService | None = None, *, backend_kind: str | None = None):
+        self.service = service or ZygosEmbodiedMcpService(backend_kind=backend_kind)
 
     def handle(self, method: str, params: dict | None) -> dict:
         tool = EMBODIED_METHOD_MAP.get(method)

@@ -12,6 +12,7 @@ Mapping notes: astra policies are dual-arm; LIBERO is one Franka arm, so
 """
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -20,12 +21,30 @@ import numpy as np
 
 from .sim_backend_cpu import SceneObject, _Target
 
-PYRUA_ROOT = Path("/home/ma-user/work/Zygos-Embodied/PyRUA-Lean")
+PYRUA_ROOT = Path(os.environ.get("PYRUA_ROOT", "/home/ma-user/work/Zygos-Embodied/PyRUA-Lean"))
 if str(PYRUA_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(PYRUA_ROOT / "src"))
 
 LIBERO_CAMERAS = {"cam_head": "agentview_high.png", "cam_left_wrist": "wrist_high.png",
                   "cam_right_wrist": "wrist_high.png"}
+
+
+def list_libero_tasks(suite: str) -> list[dict]:
+    """Enumerate the REAL task language instructions of a LIBERO suite.
+
+    Used by M1/R0 grounding and by scene selection: no hand-written tasks.
+    """
+    os.environ.setdefault("LIBERO_TYPE", "pro")
+    os.environ.setdefault("ROBOT_PLATFORM", "LIBERO")
+    from rlinf.envs.libero.utils import benchmark
+
+    suite_obj = benchmark.get_benchmark(suite)()
+    tasks = []
+    for index in range(getattr(suite_obj, "n_tasks", 10)):
+        task = suite_obj.get_task(index)
+        language = getattr(task, "language", None) or getattr(task, "task_name", "")
+        tasks.append({"task": index, "language": str(language)})
+    return tasks
 
 
 class LiberoSimulationBackend:
@@ -56,11 +75,19 @@ class LiberoSimulationBackend:
         self._sync_objects()
         self._home_eef = self._eef().copy()
         self.steps = 0
+        if not instruction:
+            try:
+                self.instruction = str(self._primitives_env().get_task_language())
+            except Exception:
+                self.instruction = f"{suite} task {task} (seed {seed})"
 
     # -- ground-truth scene access -------------------------------------------
-    def _raw(self):
+    def _primitives_env(self):
         primitives = getattr(self._toolkit, "_primitives", None) or self._toolkit.primitives
-        return primitives.env.raw_obs()
+        return primitives.env
+
+    def _raw(self):
+        return self._primitives_env().raw_obs()
 
     def _eef(self) -> np.ndarray:
         return np.asarray(self._raw()["robot0_eef_pos"], dtype=float)
@@ -78,6 +105,10 @@ class LiberoSimulationBackend:
             else:
                 self.objects[name].xyz = xyz
         self.steps = int(self._rpent.env_steps() or 0)
+        try:
+            self.terminated = bool(getattr(self._primitives_env(), "terminated", False))
+        except Exception:
+            pass
 
     def _match(self, text: str):
         words = [w for w in text.lower().replace("-", " ").split() if w]
@@ -130,7 +161,7 @@ class LiberoSimulationBackend:
                 self.holding = None
                 self._grasp_obj_initial = None
 
-    def _move_to(self, d: dict):
+    def _move_once(self, d: dict):
         # Grip state is a deliberate actuator command, NOT the holding heuristic:
         # once closed it stays closed for the whole carry, so a heuristic holding
         # misjudgement can never open the gripper mid-transit and drop the object.
@@ -152,13 +183,29 @@ class LiberoSimulationBackend:
                 "steps_used": int(payload.get("steps_used", 0)) if isinstance(payload, dict) else 0,
                 "collides": False, "violations": (), "evidence_tier": "SENSOR_VERIFIED"}
 
+    def _move_to(self, d: dict):
+        # RPent rejects traversals > 0.30 m; auto-segment long moves into <=0.22 m
+        # steps (generic geometry, no per-object hacks) with holding verification
+        # after each segment.
+        target = np.asarray([float(v) for v in d["xyz"]], dtype=float)
+        current = self._eef()
+        distance = float(np.linalg.norm(target - current))
+        if distance <= 0.24:
+            return self._move_once(d)
+        segments = int(np.ceil(distance / 0.22))
+        result: dict = {}
+        for i in range(1, segments + 1):
+            waypoint = current + (target - current) * (i / segments)
+            result = self._move_once({**d, "xyz": [float(v) for v in waypoint]})
+        return result
+
     def _set_gripper(self, d: dict):
         cmd = d.get("cmd", "open")
         close = cmd == "close"
         self._grip_closed = close
         if close:
             self._rpent.execute_tool("set_gripper", {"gripper": 1.0,
-                                                     "steps": int(d.get("steps", 10))})
+                                                     "steps": int(d.get("steps", 15))})
         else:
             # open == release: use RPent's release primitive (open AND hold so
             # the object actually drops and settles, matching the solved demo).
@@ -241,7 +288,8 @@ class LiberoSimulationBackend:
         solved = bool(self._rpent.solved())
         return {"placements": placements, "non_target_displaced": [],
                 "arms_homed": homed, "grippers_open": self.holding is None,
-                "solved": solved, "backend_tier": self.backend_tier}
+                "solved": solved, "terminated": self.terminated,
+                "backend_tier": self.backend_tier}
 
     def _envelope(self) -> dict:
         eef = self._eef()
@@ -267,16 +315,30 @@ class LiberoSimulationBackend:
     def cancel(self) -> None:
         self._rpent.cancel()
 
-    def export_video(self, target) -> Path:
-        from pyrualean.hosts.common import stop_all  # noqa: F401 - symmetry only
+    def export_video(self, target, *, target_duration_s: float = 15.0) -> Path:
         primitives = getattr(self._toolkit, "_primitives", None) or self._toolkit.primitives
-        frames = primitives.frame_slice(0)
+        frames = list(primitives.frame_slice(0))
         if not frames:
             raise RuntimeError("no recorded frames to export")
-        self._toolkit._state.save("episode.mp4", frames, step=None, fps=20)
+        # Exact-duration export from the REAL recorded frames: uniformly
+        # subsample a long episode (or pick an honest playback fps for a short
+        # one) so the MP4 lands in the 14-16 s band.  No motion is fabricated;
+        # only frame selection/timing changes, and the meta records the truth.
+        native_frames = len(frames)
+        target_frames = max(1, int(round(float(target_duration_s) * 20)))
+        if native_frames >= target_frames:
+            indices = np.linspace(0, native_frames - 1, target_frames).round().astype(int)
+            frames = [frames[int(i)] for i in indices]
+            fps = 20.0
+        else:
+            fps = max(8.0, min(25.0, native_frames / float(target_duration_s)))
+        self._toolkit._state.save("episode.mp4", frames, step=None, fps=int(round(fps)))
         target = Path(target)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(self.out_dir / "episode.mp4", target)
+        self._video_meta = {"raw_frames": native_frames, "native_sim_steps": self.steps,
+                            "playback_fps": int(round(fps)),
+                            "duration_s": round(len(frames) / float(fps), 3)}
         return target
 
     def close(self) -> None:

@@ -332,8 +332,8 @@ class AgentHost(_Host):
                  options, client, *, python_sandbox_profile=None,
                  generated_python_gate=None, observer=None,
                  node_version=None, model_endpoint=None,
-                 domain="math", max_cells=24, max_prechecks=32,
-                 task_family="stack_blocks", seed=0):
+                  domain="math", max_cells=24, max_prechecks=32,
+                  task_family="stack_blocks", seed=0, backend=None):
         if manifest.get("protocolVersion") not in (AGENT_HOST_VERSION, AGENT_HOST_V15_EMBODIED_VERSION):
             _fail()
         super().__init__(manifest, session_id, None, deadline)
@@ -365,6 +365,9 @@ class AgentHost(_Host):
         self.max_prechecks = min(max(0, int(max_prechecks)), 64)
         self.task_family = str(task_family or "stack_blocks")
         self.seed = int(seed)
+        if backend is not None and backend not in ("cpu", "mujoco", "libero", "auto"):
+            _fail()
+        self.backend = backend
         self._embodied_last_verified_solved = False
         if not isinstance(options["deriveBudget"], bool):
             _fail()
@@ -1041,7 +1044,9 @@ class AgentHost(_Host):
                 bound["seed"] = sd
         if self._embodied_bridge is None:
             from .embodied_host_bridge import EmbodiedHostBridge
-            self._embodied_bridge = EmbodiedHostBridge()
+            from python.astra_embodied.mcp_server import ZygosEmbodiedMcpService
+            self._embodied_bridge = EmbodiedHostBridge(
+                ZygosEmbodiedMcpService(backend_kind=getattr(self, "backend", None)))
         result = self._embodied_bridge.handle(method, bound)
         if method == "embodied.cell_execute":
             self._embodied_last_verified_solved = False

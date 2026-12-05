@@ -4,8 +4,8 @@
   "engine": "ts",
   "schemaVersion": "1.4-unified-math-assets",
   "source": {
-    "commit": "f1fdebc73b467e5c6b03905ccfdf220c406a2456",
-    "tree": "8d56a260055add8af12195b75773091e27a75779"
+    "commit": "df6ebc27bd7467a82e446ad30dff60f64cf3ae90",
+    "tree": "b5bf6dd4f01514f74bcb7c65e38b0a8e5e6dd25a"
   },
   "js": [
     {
@@ -40,7 +40,7 @@
     },
     "protocolSchemaV15Embodied": {
       "path": "packages/protocol/schema/agent-host-v15-embodied.schema.json",
-      "sha256": "6df98929cb3dc544b5eabc0508e54c884191cefe31413bd7e93a604ffab6d39f"
+      "sha256": "b0feb2b8be741cc7ea23c45cd1169964959d29842590e2eedee6ab242ae32abd"
     },
     "protocolLegacySchema": {
       "path": "packages/protocol/schema/agent-host-v13.schema.json",
@@ -94,7 +94,7 @@
     },
     "bundleSchemaV15Embodied": {
       "path": "release/schema/agent-host-v15-embodied.schema.json",
-      "sha256": "6df98929cb3dc544b5eabc0508e54c884191cefe31413bd7e93a604ffab6d39f"
+      "sha256": "b0feb2b8be741cc7ea23c45cd1169964959d29842590e2eedee6ab242ae32abd"
     },
     "bundleLegacySchema": {
       "path": "release/schema/agent-host-v13.schema.json",

@@ -75,6 +75,7 @@ def main() -> int:
     init_props["taskFamily"] = {"type": "string", "minLength": 1, "maxLength": 64}
     init_props["seed"] = {"type": "integer", "minimum": 0, "maximum": 1000000}
     init_props["maxR0"] = {"type": "integer", "minimum": 0, "maximum": 3}
+    init_props["backend"] = {"type": "string", "enum": ["cpu", "mujoco", "libero", "auto"]}
 
     solve_res_props = methods["session.solve"]["result"]["properties"]
     solve_res_props["embodiedResult"] = {
