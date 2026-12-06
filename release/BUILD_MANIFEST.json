@@ -4,8 +4,8 @@
   "engine": "ts",
   "schemaVersion": "1.4-unified-math-assets",
   "source": {
-    "commit": "d89ab4857c441d214e2369247f74b3e22fb3cb2b",
-    "tree": "83f171c6f3ef4ed70f3845f5965cc3d384c4bb33"
+    "commit": "789623efcf47520902b7c5acd28517a0b85698d2",
+    "tree": "0263db4d3eda618c14f67ab7363ec8360c06e738"
   },
   "js": [
     {
@@ -20,8 +20,8 @@
     },
     {
       "path": "apps/stdio-runtime/dist/src/agent-host-flow.js",
-      "sha256": "4d763e0c7a80dcfaa997b884152f7c954d3d4fc33cd4c5bd9a058799f4f581ec",
-      "bytes": 36592
+      "sha256": "c0bdaf3e4246c93ed6b647df74daff9d4cddccc2edc57720a97ee8c6e73ce2a9",
+      "bytes": 36634
     },
     {
       "path": "apps/stdio-runtime/dist/src/agent-host-main.js",
@@ -82,7 +82,7 @@
   "bundle": {
     "bundle": {
       "path": "release/stdio-runtime.bundle.mjs",
-      "sha256": "748a3c71f1299dc86e8d7d0821ba3cba01bf83e34ae476d58e2cf69c574be058"
+      "sha256": "3eaadf42daa20e34c6e773cf4bc8f16a4086a0a8d76d79e1aec1cdcc2fc7671e"
     },
     "bundleSchema": {
       "path": "release/schema/agent-host-v14.schema.json",

@@ -31,7 +31,7 @@ export interface EmbodiedContractView {
 }
 
 const GOAL_RULES: readonly (readonly [EmbodiedGoalKind, readonly string[]])[] = [
-  ["MATH_EMBODIED_HYBRID", ["equation", "solve", "count", "sort by parity", "prime", "算式", "方程", "计数", "质数", "奇偶"]],
+  ["MATH_EMBODIED_HYBRID", ["equation", "solve", "solving", "count", "sort by parity", "prime", "算式", "方程", "计数", "质数", "奇偶"]],
   ["ASSEMBLY", ["insert", "peg", "slot", "fasten", "screw", "插", "装配"]],
   ["ALIGNMENT", ["align", "line up", "straighten", "对齐", "推齐"]],
   ["ARTICULATED_MANIP", ["drawer", "door", "open the", "close the", "articulated", "抽屉", "开门"]],
@@ -85,7 +85,9 @@ export const EMBODIED_R0_VERDICT_INSTRUCTION =
   "accurate placement, no collateral damage, home(\"both\"), verification, concrete " +
   "arm assignment). Reserve ISSUES for concrete, realistic physical dangers " +
   "(collision, unreachable motion, missing homing, ungrounded targets) — not for " +
-  "optional refinements or stylistic improvements.";
+  "optional refinements or stylistic improvements. For PASS, output only the verdict " +
+  "line. For ISSUES, output at most three short bullets naming concrete violations. " +
+  "Do not repeat the plan or reasoning; keep the entire response within 600 characters.";
 
 export function buildEmbodiedR0RolePrompts(): Record<string, DomainR0RolePrompt> {
   return {

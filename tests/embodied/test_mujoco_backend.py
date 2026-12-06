@@ -122,6 +122,30 @@ def test_mujoco_rgb_and_depth_artifacts_valid():
     backend.close()
 
 
+def test_mujoco_video_recording_survives_initial_settling():
+    backend = MujocoTabletopDualArmBackend("solve_equation", seed=0, record_video=True)
+    try:
+        assert backend._frames
+        assert set(backend.initial_xyz) == set(backend.objects)
+    finally:
+        backend.close()
+
+
+def test_mujoco_equation_targets_exist_for_all_rsi_regression_seeds():
+    for seed in (0, 42, 101, 202, 303):
+        backend = MujocoTabletopDualArmBackend("solve_equation", seed=seed)
+        try:
+            answer = backend.equation["answer"]
+            assert 0 <= answer <= 9
+            assert f"digit {answer}" in backend.objects
+            assert f"digit {answer}" in backend.targets
+            assert backend.verify_physical()["solved"] is False
+            if seed == 0:
+                assert backend.equation == {"a": 7, "c": 12, "answer": 5}
+        finally:
+            backend.close()
+
+
 @pytest.mark.parametrize("family", ["stack_blocks", "align_blocks", "solve_equation",
                                     "insert_peg_slot", "organize_table", "count_and_sort"])
 def test_mujoco_all_6_task_families_initialize_and_settle(family):

@@ -75,6 +75,15 @@ def test_non_target_displacement_blocks_success():
     assert "cluster 1" in backend.verify_physical()["non_target_displaced"]
 
 
+def test_solve_equation_exposes_generated_instruction_without_answer():
+    backend, _ = make("solve_equation", seed=0)
+    equation = backend.equation
+    assert backend.instruction == (
+        f"{equation['a']} + ? = {equation['c']}: place the answer digit in the slot"
+    )
+    assert str(equation["answer"]) not in backend.instruction.split(":")[0].split("=")[0]
+
+
 def test_solve_equation_correct_digit():
     backend, robo = make("solve_equation", seed=0)
     answer = backend.equation["answer"]

@@ -354,7 +354,7 @@ export class AgentHostFlow {
                     maxTokens: 8192,
                 };
                 const receipt = await this.callModel(request);
-                return { text: receipt.text };
+                return { text: receipt.text, transportStatus: receipt.transportStatus };
             },
             observe: (input) => this.callEmbodied("embodied.observe", input),
             precheck: (input) => this.callEmbodied("embodied.kinematic_precheck", input),

@@ -209,9 +209,11 @@ def test_real_subprocess_embodied_math_asset_uses_exact_mcp_operator(tmp_path, m
     assert math_events[0]["data"]["result"]["answer"]["x"] == "2"
 
 
-def test_real_subprocess_host_node_embodied_withheld_on_r0_unresolved():
+def test_real_subprocess_host_node_embodied_withheld_on_r0_unresolved(tmp_path, monkeypatch):
     import user_agent
+    from python.astra_embodied import rsi_distiller
 
+    monkeypatch.setattr(rsi_distiller, "SKILLS_DIR", tmp_path / "no-certified-skills")
     client = FakeEmbodiedChatClient(reject_r0_forever=True)
     agent = user_agent.ReasoningAgent(
         client=client,
@@ -229,6 +231,59 @@ def test_real_subprocess_host_node_embodied_withheld_on_r0_unresolved():
     assert result["strictAcceptance"] == "NOT_PERFORMED"
     assert result["cells"] == 0
     assert result["prechecks"] == 0
+    assert result["childReaped"] is True
+
+
+class FailedTransportChatClient:
+    def __init__(self, mode):
+        self.mode = mode
+        self.calls = 0
+
+    def chat(self, **kwargs):
+        self.calls += 1
+        if self.mode == "unknown":
+            raise RuntimeError("local deterministic transport failure")
+        return {
+            "choices": [{
+                "index": 0,
+                "finish_reason": "length",
+                "message": {"role": "assistant", "content": "partial plan"},
+            }],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_unknown", "expected_calls"),
+    [("unknown", True, 1), ("truncated", False, 3)],
+)
+def test_real_subprocess_embodied_noncomplete_model_bounds_truncation_retries(
+    tmp_path, monkeypatch, mode, expected_unknown, expected_calls,
+):
+    import user_agent
+    from python.astra_embodied import rsi_distiller
+
+    monkeypatch.setattr(rsi_distiller, "SKILLS_DIR", tmp_path / "no-certified-skills")
+    client = FailedTransportChatClient(mode)
+    agent = user_agent.ReasoningAgent(
+        client=client,
+        engine="ts",
+        domain="embodied",
+        backend="cpu",
+        task_family="stack_blocks",
+        seed=0,
+        max_model_calls=8,
+        max_r0=1,
+        problem_seconds=30,
+    )
+    result = agent.solve("stack the blocks")
+    assert result.get("code") is None, result
+    assert result["runStatus"] == "WITHHELD", result
+    assert result["outcomeUnknown"] is expected_unknown
+    assert result["cells"] == 0
+    assert result["prechecks"] == 0
+    assert result["metrics"]["logical_model_calls"] == expected_calls
+    assert client.calls == expected_calls
     assert result["childReaped"] is True
 
 

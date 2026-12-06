@@ -6354,7 +6354,8 @@ var SESSION_LOG_KIND = [
   "ACTION_PARSE_FAILED",
   "ROUTE",
   "RSI_REUSE",
-  "MATH_ASSET"
+  "MATH_ASSET",
+  "CELL_DUPLICATE_REJECTED"
 ];
 function chainInput(kind, data) {
   if (kind === "MODEL_REQUEST") {
@@ -25135,7 +25136,7 @@ ${g.guidance.join("\n")}`).join("");
 
 // apps/stdio-runtime/dist/src/plugins/embodied-plugin.js
 var GOAL_RULES = [
-  ["MATH_EMBODIED_HYBRID", ["equation", "solve", "count", "sort by parity", "prime", "\u7B97\u5F0F", "\u65B9\u7A0B", "\u8BA1\u6570", "\u8D28\u6570", "\u5947\u5076"]],
+  ["MATH_EMBODIED_HYBRID", ["equation", "solve", "solving", "count", "sort by parity", "prime", "\u7B97\u5F0F", "\u65B9\u7A0B", "\u8BA1\u6570", "\u8D28\u6570", "\u5947\u5076"]],
   ["ASSEMBLY", ["insert", "peg", "slot", "fasten", "screw", "\u63D2", "\u88C5\u914D"]],
   ["ALIGNMENT", ["align", "line up", "straighten", "\u5BF9\u9F50", "\u63A8\u9F50"]],
   ["ARTICULATED_MANIP", ["drawer", "door", "open the", "close the", "articulated", "\u62BD\u5C49", "\u5F00\u95E8"]],
@@ -25179,7 +25180,7 @@ function compileEmbodiedContract(problem) {
 }
 var EMBODIED_R0_VERDICT_INSTRUCTION = `
 
-Output contract: the FIRST line must be exactly 'VERDICT: PASS' or 'VERDICT: ISSUES'. Judge PASS when the plan is executable and covers the required safety checks (perceptual grounding, precheck, grasp confirmation, accurate placement, no collateral damage, home("both"), verification, concrete arm assignment). Reserve ISSUES for concrete, realistic physical dangers (collision, unreachable motion, missing homing, ungrounded targets) \u2014 not for optional refinements or stylistic improvements.`;
+Output contract: the FIRST line must be exactly 'VERDICT: PASS' or 'VERDICT: ISSUES'. Judge PASS when the plan is executable and covers the required safety checks (perceptual grounding, precheck, grasp confirmation, accurate placement, no collateral damage, home("both"), verification, concrete arm assignment). Reserve ISSUES for concrete, realistic physical dangers (collision, unreachable motion, missing homing, ungrounded targets) \u2014 not for optional refinements or stylistic improvements. For PASS, output only the verdict line. For ISSUES, output at most three short bullets naming concrete violations. Do not repeat the plan or reasoning; keep the entire response within 600 characters.`;
 function buildEmbodiedR0RolePrompts() {
   return {
     SCENE_GROUNDING: {
@@ -25288,11 +25289,11 @@ function layoutHintFor(taskFamily) {
     return "Layout facts: 'block 1','block 2','block 3' scattered; align at x=-0.06/0.0/0.06, y=0.0, z=0.805. The orange 'cluster N' blocks are non-targets: never move them. pitch=45 for all motions, then robo.home('both'), verify and finish.";
   }
   if (taskFamily === "solve_equation") {
-    return "Layout facts: digit blocks 0-9 scattered; the answer slot is at (0.05, 0.0, 0.805). The equation is shown in the task instruction; compute the exact answer (use the zygos_math_asset tool if helpful), then pick_place the correct digit into the slot, home('both'), verify and finish.";
+    return "Layout facts: digit blocks 0-9 scattered; the answer slot is at (0.05, 0.0, 0.785). Release hover is z=0.815 and the high safe bridge is z>=0.905 (table_z+0.12). The authoritative scene instruction contains the actual equation. solve_linear solves a*x+b=c: for 7+x=12 use input={a:1,b:7,c:12}. For A+?=C use input={a:1,b:A,c:C}; for A*x+B=C use input={a:A,b:B,c:C}. ALWAYS call zygos_math_asset first to compute the exact answer, then select the matching digit, precheck and pick_place home('both'), verify and finish.";
   }
   return "Complete the task with pitch=45 motions, home('both'), verify and finish.";
 }
-var EMBODIED_PLANNER_PROMPT = "You are the M1 task-contract planner for a dual-arm tabletop robot. Produce a concise plan that is IMMEDIATELY executable and passes a strict safety review. Assign left/right arms explicitly per step (no placeholders); run robo.locate(target) immediately before each grasp and refine or use wrist cameras on occlusion/ambiguity; precede motion with embodied_kinematic_precheck (pitch=45); confirm set_gripper('close') holding != None; finish with robo.home('both') and embodied_verify_scene.";
+var EMBODIED_PLANNER_PROMPT = `You are the M1 task-contract planner for a dual-arm tabletop robot. Produce a concise plan that is IMMEDIATELY executable and passes a strict safety review. Output at most 7 short numbered lines and at most 900 characters total; no headings, code blocks, equations or rationale. Use only zygos_math_asset, embodied_kinematic_precheck, embodied_verify_scene, robo.locate, robo.move_to, robo.set_gripper and robo.home. The only registered motion primitive: robo.move_to([x,y,z], arm=..., pitch=45, path='direct'); there are no move_to_pose or pick_place primitives. Choose the arm on the same side as the observed target. Assign left/right arms explicitly per step (no placeholders); run robo.locate(target) immediately before each grasp and refine or use wrist cameras on occlusion/ambiguity; after a confirmed grasp, lift vertically 10 cm before any lateral motion and require holding to persist. Every physical cell ends at a high safe pose (z>=table_z+0.12) or home; release includes vertical retreat before home. Precede motion with embodied_kinematic_precheck (pitch=45); confirm robo.set_gripper(arm, "close") returns holding != None; finish with robo.home('both') and embodied_verify_scene.`;
 function parseR0Verdict(reply) {
   if (typeof reply !== "string" || reply.trim().length === 0)
     return "ISSUES";
@@ -25385,6 +25386,15 @@ function parseAction(text8) {
   }
   return null;
 }
+function orderedPlanSteps(plan) {
+  const steps = [];
+  for (const line of plan.split(/\r?\n/u)) {
+    const match = line.match(/^\s*\d+[.)]\s+(.+?)\s*$/u);
+    if (match?.[1])
+      steps.push(match[1]);
+  }
+  return steps;
+}
 function openObligationsOf(verification) {
   if (Array.isArray(verification?.open_obligations))
     return verification.open_obligations;
@@ -25413,9 +25423,115 @@ async function runEmbodiedAgentLoop(problem, sessionId, options, ports) {
     toolCacheable: (action) => action.action === "precheck"
   });
   const repairGate = new CoreMonotonicRepairGate(validateEmbodiedMonotonicRepair);
+  const mathAssetCache = /* @__PURE__ */ new Map();
+  const mathAssetAttempts = /* @__PURE__ */ new Map();
+  let mathEvidenceReady = false;
+  let lastPrecheckCleared = false;
+  let lastCellEnvSteps = null;
+  let duplicateCellAttempts = 0;
+  let graspEvidenceSeen = false;
+  let releaseObserved = false;
+  const clearedPrechecks = [];
+  let readOnlyRepeatKey = null;
+  let readOnlyRepeatStreak = 0;
+  const observeReadOnlyRepeat = (key) => {
+    if (key === readOnlyRepeatKey)
+      readOnlyRepeatStreak += 1;
+    else {
+      readOnlyRepeatKey = key;
+      readOnlyRepeatStreak = 1;
+    }
+    if (readOnlyRepeatStreak >= 2 && cells === 0) {
+      observations.push({
+        error: "anti_spin_read_only",
+        hint: "The same read-only call repeated twice with no physical cell. Output a physical cell now; do not call math_asset or repeat precheck."
+      });
+    }
+  };
+  class ModelTransportStop extends Error {
+    role;
+    transportStatus;
+    constructor(role, transportStatus) {
+      super(`model transport ${transportStatus}`);
+      this.role = role;
+      this.transportStatus = transportStatus;
+    }
+  }
+  const generateComplete = async (request) => {
+    const retryTruncated = request.role === "planner" || request.role === "executor";
+    for (let truncatedRetries = 0; ; truncatedRetries += 1) {
+      const retryNote = request.role === "executor" ? "Previous response was truncated. Output ONE compact JSON action only; no reasoning, markdown or prose." : "Previous response was truncated. Return only the concise final plan now; obey every existing output limit.";
+      const reply = await ports.generate({
+        ...request,
+        prompt: truncatedRetries === 0 ? request.prompt : `${request.prompt}
+
+${retryNote}`
+      });
+      const transportStatus = reply.transportStatus ?? "COMPLETE";
+      if (transportStatus === "COMPLETE")
+        return reply.text ?? "";
+      if (transportStatus === "UNKNOWN")
+        outcomeUnknown = true;
+      if (transportStatus === "TRUNCATED" && retryTruncated && truncatedRetries < 2) {
+        sessionLog.append("TRUNCATION", {
+          phase: request.role === "executor" ? "WORK" : "M1",
+          role: request.role,
+          transportStatus,
+          retry: truncatedRetries + 1
+        });
+        continue;
+      }
+      throw new ModelTransportStop(request.role, transportStatus);
+    }
+  };
+  const generateR0Review = async (request) => {
+    try {
+      return await generateComplete(request);
+    } catch (error) {
+      if (error instanceof ModelTransportStop && error.transportStatus === "TRUNCATED") {
+        sessionLog.append("TRUNCATION", {
+          phase: "R0",
+          role: error.role,
+          transportStatus: error.transportStatus
+        });
+        return "VERDICT: ISSUES\n- Review response was truncated; revise the plan and request a fresh review.";
+      }
+      throw error;
+    }
+  };
+  const modelTransportResult = (stop) => {
+    if (stop.transportStatus === "UNKNOWN")
+      outcomeUnknown = true;
+    const open2 = verification ? openObligationsOf(verification) : [...EMBODIED_OBLIGATION];
+    defects.push({
+      kind: "MODEL_TRANSPORT_NOT_COMPLETE",
+      detail: `${stop.role}:${stop.transportStatus}`
+    });
+    sessionLog.append("FINAL", {
+      status: "WITHHELD",
+      reason: "model transport not complete",
+      role: stop.role,
+      transportStatus: stop.transportStatus,
+      openObligations: open2,
+      outcomeUnknown
+    });
+    return {
+      status: "WITHHELD",
+      strictAcceptance: "NOT_PERFORMED",
+      openObligations: open2,
+      defects,
+      cells,
+      prechecks,
+      r0Revisions,
+      outcomeUnknown,
+      backendTier,
+      cellHistory: [...cellHistory],
+      sessionLog
+    };
+  };
   let contract = EmbodiedDomainPlugin.compileContract(problem);
   sessionLog.append("CONTRACT", { domain: "embodied", goalKind: contract.goalKind, obligations: [...contract.obligations], version: 1 });
-  const layoutContract = layoutHintFor(options.taskFamily);
+  const baseLayoutContract = layoutHintFor(options.taskFamily);
   const initObs = await ports.observe({
     sessionId,
     ...options.taskFamily ? { taskFamily: options.taskFamily } : {},
@@ -25423,8 +25539,14 @@ async function runEmbodiedAgentLoop(problem, sessionId, options, ports) {
     includeImages: false
   });
   const initialScene = Array.isArray(initObs?.scene_summary) ? initObs.scene_summary : [];
+  const observedInstruction = typeof initObs?.task_instruction === "string" && initObs.task_instruction.trim().length > 0 ? initObs.task_instruction.trim() : problem;
+  const layoutContract = `${baseLayoutContract}
+Authoritative scene instruction: ${observedInstruction}`;
   const backendProfile = initObs?.backend_profile ?? {};
-  const armConstraint = backendProfile.arm_mode === "single" ? "This is a SINGLE Franka arm: always use arm='left'; home('both') folds to the initial pose." : "Dual-arm ARX-X5: assign arm='left'|'right' per motion; home('both').";
+  const singleFranka = backendProfile.arm_mode === "single";
+  const armConstraint = singleFranka ? "This is a SINGLE Franka arm: always use arm='left'; home('both') folds to the initial pose." : "Dual-arm ARX-X5: assign arm='left'|'right' per motion; home('both').";
+  const postLocateConstraint = singleFranka ? "After a successful locate-only cell, the next cell must contain exactly one move_to to a high waypoint above the observed center_xyz; do not add a gripper call or a second motion." : "After a successful locate, the next DISTINCT cell must open the gripper and move_to the observed center_xyz; never repeat a locate-only cell.";
+  const physicalCellContract = singleFranka ? "LIBERO CELL TIMING CONTRACT: each cell contains AT MOST ONE state-changing robo call: one move_to OR one set_gripper OR one home. locate() must be in a separate read-only cell; never combine it with motion or gripper actions. Each move_to current-to-target distance must be <=0.22 m; use explicit intermediate waypoint cells and never rely on automatic multi-segment traversal. Use separate high-approach, descend, close, vertical-lift, lateral-carry, hover, open and vertical-retreat cells, checking each result. Do not combine release with home. If open reports terminal success/solved, verify/finish without another motion because the environment is locked. Keep code <900 UTF-8 bytes; the 30s watchdog is absolute." : 'HIGH-SAFE CELL CONTRACT: every physical cell must end at a high safe pose (z>=table_z+0.12) or home. Grasp cell: above(z+0.12) -> locate -> grasp(c) -> close -> require g.holding is not None -> vertical_lift(z+0.12). Carry/release cell: over(tz+0.12) -> hover(tz+0.03) -> open -> vertical_retreat(tz+0.12). Only after that safe high retreat may the next cell call robo.home("both"). Each cell is <900 UTF-8 bytes and <12s; every ARX-X5 move_to explicitly uses pitch=45, path="direct".';
   const routeAdvice = EmbodiedDomainPlugin.routeKnowledgeAndTools(contract, [], []);
   const selfCert = EmbodiedDomainPlugin.extractSelfCertificate(null);
   if (selfCert.accepted)
@@ -25477,65 +25599,92 @@ async function runEmbodiedAgentLoop(problem, sessionId, options, ports) {
     }
     sessionLog.append("RSI_REUSE", { solved: false, reason: reused?.reason ?? "fresh verification not closed" });
   }
-  const initialPlanReply = await ports.generate({
-    role: "planner",
-    prompt: `${EMBODIED_PLANNER_PROMPT}
-
-${layoutContract}`,
-    context: { contract, layoutContract, initialScene, revision: 0 }
-  });
-  let planText = initialPlanReply.text ?? "";
-  sessionLog.append("M1_PLAN", { chars: planText.length });
-  const rolePrompts = EmbodiedDomainPlugin.buildR0RolePrompts(contract);
-  const maxRevisions = options.maxR0Revisions ?? 1;
-  const r0Panel = new CoreR0PanelSession({
-    roles: Object.keys(rolePrompts),
-    parse: parseR0Verdict,
-    maxRevisions
-  });
-  for (; ; ) {
-    const revision = r0Panel.revision();
-    const outcome = await r0Panel.reviewRound(async (role, rev) => {
-      const reply = await ports.generate({
-        role,
-        prompt: rolePrompts[role].prompt,
-        context: { contract, plan: planText, layoutContract, initialScene, revision: rev, backendProfile }
-      });
-      sessionLog.append("R0_REVIEW", { role, verdict: parseR0Verdict(reply.text), revision: rev });
-      return reply.text;
-    });
-    r0Revisions = revision;
-    if (outcome.approved)
-      break;
-    if (outcome.exhausted) {
-      sessionLog.append("FINAL", { status: "WITHHELD", reason: "R0 safety issues unresolved" });
-      return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, backendTier, cellHistory: [...cellHistory], sessionLog };
-    }
-    contract = { ...contract, instruction: `${problem} (R0 revision ${revision + 1}: apply the safety corrections)` };
-    sessionLog.append("CONTRACT_REVISED", {
-      domain: "embodied",
-      version: revision + 2,
-      reason: "R0 safety issues",
-      failedRoles: Object.keys(outcome.feedback)
-    });
-    const revisedReply = await ports.generate({
+  let planText;
+  try {
+    planText = await generateComplete({
       role: "planner",
       prompt: `${EMBODIED_PLANNER_PROMPT}
 
+${armConstraint}
+${singleFranka ? `${physicalCellContract}
+` : ""}${layoutContract}`,
+      context: { contract, layoutContract, initialScene, revision: 0, backendProfile }
+    });
+    sessionLog.append("M1_PLAN", { chars: planText.length });
+    const rolePrompts = EmbodiedDomainPlugin.buildR0RolePrompts(contract);
+    const maxRevisions = options.maxR0Revisions ?? 1;
+    const r0Panel = new CoreR0PanelSession({
+      roles: Object.keys(rolePrompts),
+      parse: parseR0Verdict,
+      maxRevisions
+    });
+    for (; ; ) {
+      const revision = r0Panel.revision();
+      r0Revisions = revision;
+      const outcome = await r0Panel.reviewRound(async (role, rev) => {
+        const text8 = await generateR0Review({
+          role,
+          prompt: rolePrompts[role].prompt,
+          context: { contract, plan: planText, layoutContract, initialScene, revision: rev, backendProfile }
+        });
+        const verdict = parseR0Verdict(text8);
+        sessionLog.append("R0_REVIEW", {
+          role,
+          verdict,
+          revision: rev,
+          ...verdict === "ISSUES" ? { feedback: text8.slice(0, 600) } : {}
+        });
+        return text8;
+      });
+      if (outcome.approved)
+        break;
+      if (outcome.exhausted) {
+        sessionLog.append("FINAL", { status: "WITHHELD", reason: "R0 safety issues unresolved" });
+        return { status: "WITHHELD", strictAcceptance: "NOT_PERFORMED", openObligations: [...EMBODIED_OBLIGATION], defects, cells, prechecks, r0Revisions, outcomeUnknown, backendTier, cellHistory: [...cellHistory], sessionLog };
+      }
+      contract = { ...contract, instruction: `${problem} (R0 revision ${revision + 1}: apply the safety corrections)` };
+      sessionLog.append("CONTRACT_REVISED", {
+        domain: "embodied",
+        version: revision + 2,
+        reason: "R0 safety issues",
+        failedRoles: Object.keys(outcome.feedback)
+      });
+      planText = await generateComplete({
+        role: "planner",
+        prompt: `${EMBODIED_PLANNER_PROMPT}
+
 The following R0 reviewer(s) raised ISSUES: ${Object.keys(outcome.feedback).join(", ")}. Revise the plan to concretely resolve EVERY finding in r0Feedback while keeping passing safety controls.
 
-${layoutContract}`,
-      context: { contract, previousPlan: planText, r0Feedback: outcome.feedback, layoutContract, initialScene, revision: revision + 1 }
-    });
-    planText = revisedReply.text ?? "";
+${armConstraint}
+${singleFranka ? `${physicalCellContract}
+` : ""}${layoutContract}`,
+        context: { contract, previousPlan: planText, r0Feedback: outcome.feedback, layoutContract, initialScene, revision: revision + 1 }
+      });
+    }
+  } catch (error) {
+    if (error instanceof ModelTransportStop)
+      return modelTransportResult(error);
+    throw error;
   }
+  const planSteps = orderedPlanSteps(planText);
+  let planStepIndex = 0;
   const executorPrompt = (observations2, lastVerify) => `Task: ${problem}
 ${layoutContract}
 Obligations: ${EMBODIED_OBLIGATION.join(",")}
 Budget: cells ${cells}/${budget.maxCells}, prechecks ${prechecks}/${budget.maxPrechecks}
+` + (planSteps.length > 0 ? `Current ordered plan step ${Math.min(planStepIndex + 1, planSteps.length)}/${planSteps.length}: ${planSteps[planStepIndex] ?? "ALL_DISPATCHED; use real verification before finish"}
+` : "") + `Successful math results: ${JSON.stringify(Array.from(mathAssetCache.values(), (value) => value?.answer ?? value?.result ?? value))}
+Passed prechecks: ${JSON.stringify(clearedPrechecks)}
+Anti-spin read-only repeat: ${readOnlyRepeatStreak >= 2 && cells === 0}; if true, output a physical cell now; do not call math_asset or repeat precheck.
+Exact math evidence ready: ${mathEvidenceReady}; if true, math_asset is FORBIDDEN: use the cached answer to select the target and proceed to precheck or a cell; do not claim physical completion without verify.
+Last precheck cleared: ${lastPrecheckCleared}; if true, the next action MUST be a cell for that same arm and waypoint. Do not call math_asset or repeat that precheck.
+Last cell env_steps: ${lastCellEnvSteps ?? "none"}; locate/print alone never advances the task. ${postLocateConstraint}
+Release after confirmed grasp: ${releaseObserved}; if true, the next action MUST be verify to measure the actual placement before any new grasp. If lastVerify.open_obligations is exactly ["ARMS_HOMED"], the next cell is robo.home("both"), followed by verify/finish. If it includes TARGET_GROUNDED, the next cell must call robo.locate(target), confirm found=true and ambiguous=false, end high-safe, then verify; never claim grounding without this evidence.
 Recent observations: ${JSON.stringify(observations2.slice(-4))}
+Recent cell code: ${JSON.stringify(cellHistory.slice(-2))}
 Last verify digest: ${JSON.stringify(lastVerify)}
-Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no markdown fences, no prose: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved"|"math_asset", ...}. ${armConstraint} ATOMIC SHORT CELLS: one cell performs exactly ONE sub-stage (locate/approach, grasp+lift, carry+release, home); code < 600 chars and wall time < 12 s; never put a whole pick-place sequence into one cell. For math_equation tasks use action="math_asset" with assetId="solve_linear" and input={a,b,c}; its result is computational evidence only and never closes physical obligations. Keep each cell's code under 1200 characters (split long tasks across multiple cells). If lastVerify.solved is true and lastVerify.open_obligations is empty, DO NOT call verify again \u2014 immediately output {"action":"finish","status":"success"}. If two consecutive verify calls still return open obligations, issue a repair cell or precheck that changes a physical variable instead of repeating verify. Real-physics routine: open the gripper before approaching; approach via a waypoint 10 cm above the target; for placement hover 3 cm above the target then open to release; after release retreat vertically 10 cm before any lateral motion; if a line path stalls, retry path='direct'. Use pitch=45 for grasp/place/transit. Repair attempts must carry repair:{witness, changedVariables[]}.`;
+Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no markdown fences, no prose: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved"|"math_asset", ...}. ${armConstraint} ${physicalCellContract}
+For solve_equation/math_equation tasks, the FIRST action must be math_asset with assetId="solve_linear" and input={a,b,c}; do not select a digit, precheck or execute a cell before its exact answer is present. call it at most once for the same input; when its answer is already present in recent observations, use that answer to select the target and proceed to precheck/cell instead of repeating the call. its result is computational evidence only and never closes physical obligations. Do not repeat approach or math_asset after they succeed. If lastVerify.solved is true and lastVerify.open_obligations is empty, DO NOT call verify again \u2014 immediately output {"action":"finish","status":"success"}. If two consecutive verify calls still return open obligations, issue a repair cell or precheck that changes a physical variable instead of repeating verify. After every move_to, check result.ok and result.final_dist_m; if motion failed, change path or pose instead of repeating it. Real-physics routine: open the gripper before approaching; approach via a waypoint 10 cm above the target; for placement hover 3 cm above the target then open to release; after release retreat vertically 10 cm before any lateral motion. Use pitch=45 for grasp/place/transit. Use pitch=45 for grasp/place/transit. Repair attempts must carry repair:{witness, changedVariables[]}. Cell API: robo.locate(text) returns LocateResult; require found=true and ambiguous=false, then use list(loc.center_xyz) and loc.grasp_yaw. Do not guess xyz/position/pos fields or dict methods. robo.move_to([x,y,z], arm=arm, pitch=45, path="direct"); robo.set_gripper(arm, "open"|"close"); robo.home("both"). Always pass "left"|"right" as set_gripper's first argument and inspect its returned holding field. There are no open_gripper or close_gripper primitives. robo is already injected; never import robo. When gripper_state[arm].holding is a non-empty object id, the grasp is COMPLETE: the next cell must carry that object toward the observed placement target; do not close again or repeat the grasp. If holding is null after closing, re-locate and retry the grasp instead. After a confirmed grasp, lift vertically 10 cm before any lateral motion and require holding to persist; if holding is lost, stop the carry and re-grasp. Treat plan as an ORDERED checklist, not a new task each turn: match recent cells and observations to completed steps, then execute ONLY the earliest incomplete step. Each cell's operations[] is the authoritative ordered primitive record with kwargs and summary; when move_to returned ok=true for a target, that motion is complete and must not be repeated. Never restart at step 1 or repeat a completed locate, precheck, approach or grasp. Cell input is always {"action":"cell","code":"<python using robo>"}; operations[] in observations is read-only receipt metadata, never a substitute for the required code string. Read gripper results only as g.holding and g.width_m: no g.get(...), no robo.get_gripper_state, and never import robo.`;
   const observations = [];
   const maxTurns = budget.maxCells + budget.maxPrechecks + 12;
   let turns = 0;
@@ -25549,9 +25698,9 @@ Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no mar
       consecutive_verifies: consecutiveVerifies
     } : null;
     const modelRequestId = modelSession.reserveModel("WORK");
-    let proposal;
+    let proposalText;
     try {
-      proposal = await ports.generate({
+      proposalText = await generateComplete({
         role: "executor",
         prompt: executorPrompt(observations, lastVerify),
         context: { contract, layoutContract, plan: planText, initialScene, cells, prechecks, last_verify: lastVerify, backendProfile }
@@ -25559,14 +25708,16 @@ Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no mar
       modelSession.settleModel(modelRequestId, "COMPLETE");
     } catch (error) {
       modelSession.settleModel(modelRequestId, "ERROR");
+      if (error instanceof ModelTransportStop)
+        return modelTransportResult(error);
       throw error;
     }
-    const action = parseAction(proposal.text);
+    const action = parseAction(proposalText);
     if (action === null) {
       parseFailures += 1;
       sessionLog.append("ACTION_PARSE_FAILED", {
         attempt: parseFailures,
-        head: String(proposal.text ?? "").slice(0, 400)
+        head: String(proposalText ?? "").slice(0, 400)
       });
       observations.push({
         error: "unparseable_action",
@@ -25576,6 +25727,17 @@ Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no mar
         defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: "unparseable executor action (3 attempts)" });
         break;
       }
+      continue;
+    }
+    if (releaseObserved && action.action !== "verify" && action.action !== "unsolved") {
+      sessionLog.append("TOOL_OBSERVATION", {
+        reason: "verification_required_after_release",
+        action: action.action
+      });
+      observations.push({
+        error: "verification_required_after_release",
+        hint: "A confirmed object was just released. No new physical action is admitted before verify returns the actual placement and homing state."
+      });
       continue;
     }
     if (action.repair) {
@@ -25589,14 +25751,54 @@ Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no mar
         defects.push({ kind: "MATH_ASSET_UNAVAILABLE", detail: "mathAsset port is unavailable" });
         continue;
       }
-      const result = await ports.mathAsset({
-        assetId: action.assetId ?? "",
-        input: action.input
-      });
+      const assetId = action.assetId ?? "";
+      const assetKey = JSON.stringify([assetId, action.input ?? null]);
+      if (contract.goalKind !== "MATH_EMBODIED_HYBRID") {
+        const result2 = {
+          error: "math_asset_not_applicable",
+          hint: "This task has no equation obligation. Do not call math_asset; use the observed scene, locate the requested object, then precheck/cell."
+        };
+        observations.push(result2);
+        observeReadOnlyRepeat(`math-not-applicable:${assetKey}`);
+        sessionLog.append("MATH_ASSET", { assetId, rejected: true, reason: "NOT_APPLICABLE" });
+        continue;
+      }
+      const attempts = (mathAssetAttempts.get(assetKey) ?? 0) + 1;
+      mathAssetAttempts.set(assetKey, attempts);
+      const cached = mathAssetCache.get(assetKey);
+      if (cached !== void 0) {
+        const cachedResult = {
+          ...cached,
+          cacheHit: true,
+          hint: "Exact math result is already available; do not call math_asset again. Choose the next precheck or cell for the selected target."
+        };
+        observations.push(cachedResult);
+        observeReadOnlyRepeat(`math:${assetKey}`);
+        sessionLog.append("MATH_ASSET", { assetId, result: cachedResult, cacheHit: true });
+        if (attempts >= 3) {
+          defects.push({ kind: "MATH_ASSET_REPEATED", detail: "identical exact math request repeated after a cached result" });
+          finalStatus = "WITHHELD";
+          break;
+        }
+        continue;
+      }
+      const result = await ports.mathAsset({ assetId, input: action.input });
+      mathAssetCache.set(assetKey, result);
       observations.push(result);
-      sessionLog.append("MATH_ASSET", { assetId: action.assetId ?? null, result });
+      observeReadOnlyRepeat(`math:${assetKey}`);
+      sessionLog.append("MATH_ASSET", { assetId, result, cacheHit: false });
+      if (result?.outcome === "OUTCOME_UNKNOWN") {
+        outcomeUnknown = true;
+        finalStatus = "WITHHELD";
+        break;
+      }
       if (result?.status === "ERROR" || result?.error) {
         defects.push({ kind: "MATH_ASSET_ERROR", detail: String(result?.error ?? result?.status) });
+      } else if (result && typeof result === "object" && Object.keys(result).length > 0) {
+        mathEvidenceReady = true;
+        if (planStepIndex < planSteps.length && /zygos_math_asset|math_asset|solve|equation/iu.test(planSteps[planStepIndex])) {
+          planStepIndex += 1;
+        }
       }
       continue;
     }
@@ -25607,12 +25809,27 @@ Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no mar
       }
       const pitch = Math.round(Number(action.pitch ?? 45));
       const yaw = Math.round(Number(action.yaw ?? 0));
-      const key = JSON.stringify([action.arm, action.target_xyz, pitch, yaw]);
+      const rawTarget = action.target_xyz ?? action.target;
+      let targetXyz = null;
+      if (Array.isArray(rawTarget)) {
+        targetXyz = rawTarget;
+      } else if (typeof rawTarget === "string") {
+        const matches = initialScene.filter((row) => row?.object_id === rawTarget || row?.name === rawTarget);
+        if (matches.length === 1 && Array.isArray(matches[0]?.xyz)) {
+          targetXyz = matches[0].xyz;
+        }
+      }
+      if (targetXyz === null || targetXyz.length !== 3 || targetXyz.some((value) => typeof value !== "number" || !Number.isFinite(value))) {
+        defects.push({ kind: "INVALID_PRECHECK_TARGET", detail: "precheck needs numeric xyz or one unique observed object name" });
+        observations.push({ error: "invalid_precheck_target", hint: "Use target_xyz=[x,y,z] or one exact object_id from initialScene; locate it again before grasping." });
+        continue;
+      }
+      const key = JSON.stringify([action.arm, targetXyz, pitch, yaw]);
       const admission = effectGate.admit(key, action);
       const cacheHit = admission.status === "CACHED";
       let result = admission.receipt;
       if (!cacheHit) {
-        result = await ports.precheck({ sessionId, arm: action.arm, target_xyz: action.target_xyz, pitch, yaw });
+        result = await ports.precheck({ sessionId, arm: action.arm, target_xyz: targetXyz, pitch, yaw });
         const outcome = result?.outcome ?? (result?.error || result?.isError ? "ERROR" : "COMPLETE");
         effectGate.settle(key, outcome, result, action);
         if (outcome === "OUTCOME_UNKNOWN") {
@@ -25620,11 +25837,26 @@ Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no mar
           finalStatus = "WITHHELD";
         }
       }
+      if (cacheHit) {
+        result = {
+          ...result,
+          cacheHit: true,
+          hint: "This exact precheck is already cleared. Do not repeat it; the next action is a cell for the same arm and waypoint."
+        };
+      }
       prechecks += 1;
+      lastPrecheckCleared = result?.reachable === true && result?.collides === false && !result?.error && result?.outcome !== "OUTCOME_UNKNOWN";
+      if (lastPrecheckCleared && planStepIndex < planSteps.length && !/robo\.|move_to|set_gripper|home|locate|cell/iu.test(planSteps[planStepIndex])) {
+        planStepIndex += 1;
+      }
+      if (lastPrecheckCleared && !clearedPrechecks.some((item) => JSON.stringify([item.arm, item.target_xyz, item.pitch, item.yaw]) === key)) {
+        clearedPrechecks.push({ arm: action.arm ?? "", target_xyz: [...targetXyz], pitch, yaw });
+      }
       observations.push(result);
+      observeReadOnlyRepeat(`precheck:${key}`);
       sessionLog.append("KINEMATIC_CHECK", {
         arm: action.arm ?? "",
-        target_xyz: action.target_xyz ?? null,
+        target_xyz: targetXyz,
         reachable: result?.reachable === true,
         collides: result?.collides === true,
         violations: result?.violations ?? [],
@@ -25637,16 +25869,47 @@ Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no mar
       if (effectGate.locked()) {
         continue;
       }
+      if (contract.goalKind === "MATH_EMBODIED_HYBRID" && !mathEvidenceReady) {
+        if (!defects.some((defect2) => defect2.kind === "MATH_EVIDENCE_REQUIRED")) {
+          defects.push({ kind: "MATH_EVIDENCE_REQUIRED", detail: "physical cells require successful exact math evidence" });
+        }
+        observations.push({
+          error: "math_evidence_required",
+          hint: "Call math_asset first and use its exact answer to select the target; no physical cell was executed."
+        });
+        continue;
+      }
       if (cells >= budget.maxCells) {
         defects.push({ kind: "BUDGET_OVERRUN", detail: "cell budget exhausted" });
         break;
       }
-      if (typeof action.code !== "string" || action.code.trim().length === 0 || new TextEncoder().encode(action.code).length > 1200) {
+      const missingCellCode = typeof action.code !== "string" || action.code.trim().length === 0;
+      if (missingCellCode || new TextEncoder().encode(action.code).length > 1200) {
         defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: "cell code must be non-empty and at most 1200 UTF-8 bytes" });
-        observations.push({ error: "invalid_cell", hint: "Split the action into atomic cells of at most 1200 UTF-8 bytes." });
+        observations.push(missingCellCode ? {
+          error: "cell_code_required",
+          hint: "Every cell action needs a non-empty code string containing Python robo calls. operations[] is only a receipt; do not emit it instead of code."
+        } : {
+          error: "invalid_cell",
+          hint: "Split the action into atomic cells of at most 1200 UTF-8 bytes."
+        });
         continue;
       }
       const code = action.code;
+      if (cellHistory.at(-1) === code) {
+        duplicateCellAttempts += 1;
+        sessionLog.append("CELL_DUPLICATE_REJECTED", { attempt: duplicateCellAttempts });
+        observations.push({
+          error: "duplicate_cell_no_progress",
+          hint: "The identical cell was already executed. Output a DISTINCT cell that uses move_to/set_gripper to advance the observed target, or verify/unsolved; do not repeat locate/print. If the previous move returned segment_required, use operations[].summary.next_waypoint_xyz as the next single move_to target instead of repeating the long target."
+        });
+        if (duplicateCellAttempts >= 2) {
+          defects.push({ kind: "SANDBOX_POLICY_VIOLATION", detail: "repeated cell made no distinct progress" });
+          finalStatus = "WITHHELD";
+        }
+        continue;
+      }
+      duplicateCellAttempts = 0;
       const admission = effectGate.admit(`cell-${cells + 1}`, action);
       if (admission.status === "CACHED")
         throw new Error("physical cells must never be cached");
@@ -25658,13 +25921,37 @@ Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no mar
         ...options.seed !== void 0 ? { seed: options.seed } : {}
       });
       cells += 1;
+      readOnlyRepeatKey = null;
+      readOnlyRepeatStreak = 0;
+      lastPrecheckCleared = false;
+      lastCellEnvSteps = typeof result?.env_steps === "number" ? result.env_steps : null;
       consecutiveVerifies = 0;
       cellHistory.push(code);
       const cellOutcome = result?.outcome ?? (result?.error || result?.isError || result?.exception || result?.refused ? "ERROR" : "COMPLETE");
       effectGate.settle(`cell-${cells}`, cellOutcome, result, action);
       if (typeof result?.backend_tier === "string")
         backendTier = result.backend_tier;
-      observations.push(result);
+      const importRoboRejected = Array.isArray(result?.sandbox_flags) && result.sandbox_flags.includes("import:robo");
+      const observation = importRoboRejected ? {
+        ...result,
+        hint: "ImportError: robo is already injected. Remove the import statement and submit a DISTINCT cell using robo.* directly; no import is needed."
+      } : lastCellEnvSteps === 0 ? {
+        ...result,
+        hint: "No environment steps occurred and no physical state changed. Do not repeat this cell; use a distinct move_to/set_gripper action to advance, or verify if already complete."
+      } : result;
+      const gripperRows = observation?.gripper_state && typeof observation.gripper_state === "object" ? Object.values(observation.gripper_state) : [];
+      if (gripperRows.some((row) => typeof row?.holding === "string" && row.holding.length > 0)) {
+        graspEvidenceSeen = true;
+        releaseObserved = false;
+      } else if (graspEvidenceSeen && gripperRows.length > 0 && gripperRows.every((row) => row?.holding === null || row?.holding === void 0)) {
+        releaseObserved = true;
+      }
+      const operations = Array.isArray(observation?.operations) ? observation.operations : [];
+      const operationFailed = operations.some((op) => op?.ok === false || op?.outcome === "OUTCOME_UNKNOWN" || op?.summary?.ok === false || op?.summary?.collides === true || op?.tool === "locate" && (op?.summary?.found === false || op?.summary?.ambiguous === true) || op?.tool === "set_gripper" && op?.kwargs?.cmd === "close" && !op?.summary?.holding);
+      if (operations.length > 0 && observation?.operations_truncated !== true && !result?.exception && !result?.refused && result?.outcome !== "OUTCOME_UNKNOWN" && !operationFailed && planStepIndex < planSteps.length) {
+        planStepIndex += 1;
+      }
+      observations.push(observation);
       sessionLog.append("PYTHON_CELL", {
         cellIndex: cells,
         codeChars: [...code].length,
@@ -25703,6 +25990,9 @@ Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no mar
     if (action.action === "verify") {
       verification = await ports.verifyScene({ sessionId, obligationIds: EMBODIED_OBLIGATION });
       consecutiveVerifies += 1;
+      releaseObserved = false;
+      readOnlyRepeatKey = null;
+      readOnlyRepeatStreak = 0;
       observations.push(verification);
       if (verification?.outcome === "OUTCOME_UNKNOWN") {
         outcomeUnknown = true;
@@ -26079,7 +26369,7 @@ var AgentHostFlow = class {
           maxTokens: 8192
         };
         const receipt = await this.callModel(request);
-        return { text: receipt.text };
+        return { text: receipt.text, transportStatus: receipt.transportStatus };
       },
       observe: (input) => this.callEmbodied("embodied.observe", input),
       precheck: (input) => this.callEmbodied("embodied.kinematic_precheck", input),

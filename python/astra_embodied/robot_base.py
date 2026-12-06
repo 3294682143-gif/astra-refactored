@@ -341,6 +341,7 @@ class DualArmRobot(RobotBase):
     STATEFUL_TOOLS: ClassVar[frozenset[str]] = frozenset({"move_to", "set_gripper", "home"})
     SUMMARY_KEYS: ClassVar[tuple[str, ...]] = RobotBase.SUMMARY_KEYS + (
         "holding", "width_m", "opening", "collides", "ok", "reachable", "reason",
+        "next_waypoint_xyz",
     )
     CAMERAS: ClassVar[tuple[str, ...]] = ("cam_head", "cam_left_wrist", "cam_right_wrist")
     IMAGE_ARTIFACTS: ClassVar[dict[tuple[str, str], str]] = {

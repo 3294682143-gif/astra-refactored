@@ -1,6 +1,8 @@
 """Backend capability profile + MCP dispatch tests (Phase 1, dual-simulation)."""
 from __future__ import annotations
 
+import numpy as np
+
 from python.astra_embodied.backend_profiles import (
     ARX5_DUAL_ARM_PROFILE,
     LIBERO_FRANKA_PROFILE,
@@ -48,3 +50,29 @@ def test_arx5_precheck_unchanged_by_profiles():
     result = service._precheck({"target_xyz": [0.0, 0.05, 0.785], "arm": "left", "pitch": 45.0})
     assert "reachable" in result and result.get("profile") is None
     assert result["evidence_tier"] == "EXACT_KINEMATIC"
+
+
+def test_libero_long_move_requires_an_explicit_waypoint_before_motion():
+    from python.astra_embodied.sim_backend_libero import LiberoSimulationBackend
+
+    backend = object.__new__(LiberoSimulationBackend)
+    backend._eef = lambda: np.array([0.0, 0.0, 0.1])
+    calls = []
+
+    def fake_move_once(d):
+        calls.append(d)
+        return {"ok": True, "final_dist_m": 0.0, "steps_used": 1}
+
+    backend._move_once = fake_move_once
+    rejected = backend._move_to({"xyz": [0.3, 0.0, 0.1]})
+    assert rejected["ok"] is False
+    assert rejected["reason"] == "segment_required"
+    assert rejected["steps_used"] == 0
+    assert rejected["max_cell_move_m"] == 0.22
+    assert np.allclose(rejected["next_waypoint_xyz"], [0.21, 0.0, 0.1])
+    assert calls == []
+
+    accepted = backend._move_to({"xyz": [0.1, 0.0, 0.1]})
+    assert accepted["ok"] is True
+    assert len(calls) == 1
+    assert calls[0]["xyz"] == [0.1, 0.0, 0.1]

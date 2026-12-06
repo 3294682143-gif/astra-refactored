@@ -56,7 +56,8 @@ class CpuTabletopDualArmBackend:
                  instruction: str = "", max_steps: int = 4000):
         self.rng = np.random.default_rng(seed)
         self.task_family = task_family
-        self.instruction = instruction or f"{task_family} (seed {seed})"
+        # Let each task initializer expose its generated public instruction.
+        self.instruction = instruction
         self.max_steps = max_steps
         self.q = {arm: np.asarray(HOME_Q, dtype=float) for arm in kin.ARMS}
         self.gripper = {arm: OPENING for arm in kin.ARMS}
@@ -69,6 +70,8 @@ class CpuTabletopDualArmBackend:
         self.terminated = False
         self._cancelled = False
         self._init_task()
+        if not self.instruction:
+            self.instruction = f"{task_family} (seed {seed})"
         for obj in self.objects.values():
             self.initial_xyz[obj.object_id] = obj.xyz.copy()
 
@@ -140,9 +143,14 @@ class CpuTabletopDualArmBackend:
                 self._add_block(f"cluster {index + 1}", "orange",
                                 (0.28 + 0.05 * index, 0.24), is_target=False)
         elif self.task_family == "solve_equation":
-            a = int(self.rng.integers(2, 9))
-            c = int(self.rng.integers(a + 1, 15))
-            answer = c - a
+            # The scene contains one block for each digit 0..9. Rejection-sample
+            # impossible multi-digit answers without changing already-valid seeds.
+            while True:
+                a = int(self.rng.integers(2, 9))
+                c = int(self.rng.integers(a + 1, 15))
+                answer = c - a
+                if 0 <= answer <= 9:
+                    break
             self.equation = {"a": a, "c": c, "answer": answer}
             self.instruction = self.instruction or f"{a} + ? = {c}: place the answer digit in the slot"
             # 抓放同侧：目标孔位 x=0.05 在左臂可达域（与 align 的 x=0.06 同侧），

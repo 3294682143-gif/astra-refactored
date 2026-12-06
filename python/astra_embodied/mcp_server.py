@@ -151,6 +151,7 @@ class ZygosEmbodiedMcpService:
         return {
             "joints": backend._envelope()["joints"], "tcp": backend._envelope()["tcp"],
             "gripper": backend._envelope()["gripper"], "step": backend.steps,
+            "task_instruction": backend.instruction,
             "scene_summary": [
                 {"object_id": o.object_id, "color": o.color, "digit": o.digit,
                  "xyz": [round(float(v), 4) for v in o.xyz], "held_by": o.held_by,
@@ -230,6 +231,7 @@ class ZygosEmbodiedMcpService:
 
     def _python_cell(self, d: dict) -> dict:
         session = self.session(d["session_id"], d.get("task_family", "stack_blocks"), d.get("seed", 0))
+        calls_before = len(session.robot._ledger.records)
         result = session.sandbox.execute_cell(d["session_id"], d["code"])
         resolution = str(d.get("resolution", "low"))
         if resolution not in ("low", "high"):
@@ -242,11 +244,45 @@ class ZygosEmbodiedMcpService:
                            "data": base64.b64encode(data).decode("ascii")})
         if result.ok:
             session.cell_history.append(d["code"])
+        gripper_state = {}
+        for record in session.robot._ledger.records:
+            if record.tool != "set_gripper" or not record.ok:
+                continue
+            arm = record.kwargs.get("arm")
+            if isinstance(arm, str):
+                gripper_state[arm] = {
+                    "holding": record.summary.get("holding"),
+                    "width_m": record.summary.get("width_m", 0.0),
+                    "opening": record.summary.get("opening", 0.0),
+                }
+        cell_records = session.robot._ledger.records[calls_before:]
+        last_primitives = []
+        for record in cell_records:
+            data = record.to_dict()
+            last_primitives.append({
+                "tool": data["tool"], "ok": data["ok"], "summary": data["summary"],
+            })
+        envelope = session.backend._envelope()
+        backend_holding = getattr(session.backend, "holding", None)
+        holding = dict(backend_holding) if isinstance(backend_holding, dict) else backend_holding
+        operations = []
+        for record in cell_records[-16:]:
+            data = record.to_dict()
+            operations.append({
+                "tool": data["tool"], "ok": data["ok"], "kwargs": data["kwargs"],
+                "summary": data["summary"], "env_steps": data["env_steps"],
+                "outcome": data["outcome"],
+            })
         return {
             "stdout": result.stdout, "stderr": result.stderr, "exception": result.exception,
             "refused": result.refused, "sandbox_flags": list(result.sandbox_flags),
             "primitive_calls": result.primitive_calls, "env_steps": result.env_steps,
             "outcome": result.outcome, "images": images,
+            "tcp": envelope["tcp"], "holding": holding,
+            "last_primitives": last_primitives,
+            "gripper_state": gripper_state,
+            "operations": operations,
+            "operations_truncated": len(cell_records) > len(operations),
             "solved": session.backend.solved(),
             "backend_tier": getattr(session.backend, "backend_tier", "tier1_cpu"),
         }

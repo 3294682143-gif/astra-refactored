@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -70,7 +71,8 @@ class HuaweiMaasClient:
     astra_local_coordination_required = True
 
     def __init__(
-        self, *, api_key, endpoint=None, model, base_url=None, connect_seconds=10, read_seconds=60
+        self, *, api_key, endpoint=None, model, base_url=None, connect_seconds=10,
+        read_seconds=60, disable_thinking_key=None,
     ):
         if endpoint and base_url:
             raise ValueError("pass endpoint or base_url, not both")
@@ -80,6 +82,12 @@ class HuaweiMaasClient:
             raise ValueError("explicit MaaS client configuration invalid")
         self._api_key = api_key
         self.model = model.strip()
+        thinking_key = disable_thinking_key or (
+            "enable_thinking" if self.model == "glm-5.3" else "thinking"
+        )
+        if thinking_key not in {"thinking", "enable_thinking"}:
+            raise ValueError("disable_thinking_key must be thinking or enable_thinking")
+        self.disable_thinking_key = thinking_key
         if any(
             type(v) not in {int, float} or not math.isfinite(v) or not 0 < v <= 1200
             for v in (connect_seconds, read_seconds)
@@ -94,11 +102,13 @@ class HuaweiMaasClient:
         messages,
         temperature,
         max_tokens,
-        thinking_mode,
-        stream,
-        timeout,
-        cancellation,
+        thinking_mode=False,
+        stream=True,
+        timeout=120,
+        cancellation=None,
     ):
+        if cancellation is None:
+            cancellation = threading.Event()
         summary = {
             "stage": "request_validation",
             "attempts": 0,
@@ -118,10 +128,12 @@ class HuaweiMaasClient:
         if cancellation.is_set():
             raise RequestNotDispatched()
 
-        # OpenAI-compatible body: no thinking_mode field.
+        # OpenAI-compatible body: no thinking_mode field. MaaS otherwise
+        # enables model-specific hidden reasoning by default; disabling it via
+        # the chat template keeps the public port on visible, bounded output.
         # stream_options.include_usage asks the provider for a terminal usage
         # chunk (standard OpenAI streaming extension; it changes NO generation
-        # semantics).  Without it MaaS returned no usage at all and the token
+        # semantics). Without it MaaS returned no usage at all and the token
         # ledger read total_tokens=0 even though calls were billed.
         payload = {
             "model": self.model,
@@ -130,6 +142,7 @@ class HuaweiMaasClient:
             "max_tokens": max_tokens,
             "stream": True,
             "stream_options": {"include_usage": True},
+            "chat_template_kwargs": {self.disable_thinking_key: False},
         }
         response = None
         started = time.monotonic()
@@ -310,12 +323,13 @@ class HuaweiMaasClient:
                     if len(line) > 65536:
                         raise RuntimeError("response_line_limit_unconfirmed")
                     consume_line(line)
-                    if finish_reason is not None:
-                        pending = b""
+                    if done_seen:
                         break
                 if len(pending) > 65536:
                     raise RuntimeError("response_line_limit_unconfirmed")
-                if finish_reason is not None:
+                # Providers may send a usage-only chunk after finish_reason and
+                # before [DONE]. Only [DONE] or transport EOF ends the read.
+                if done_seen:
                     break
                 if cancellation.is_set() or time.monotonic() >= deadline:
                     raise RuntimeError("post_dispatch_cancellation_unconfirmed")
@@ -390,7 +404,8 @@ class HuaweiMaasClient:
 
 
 def create_maas_client_from_env(
-    *, connect_seconds: float = 15, read_seconds: float = 180
+    *, connect_seconds: float = 15, read_seconds: float = 180,
+    disable_thinking_key: str | None = None,
 ) -> HuaweiMaasClient:
     """Build a MaaS client from ``MODEL_*`` (AgentArts runtime env convention)."""
     api_key = (os.environ.get("MODEL_API_KEY") or "").strip()
@@ -398,6 +413,9 @@ def create_maas_client_from_env(
     base_url = (
         os.environ.get("MODEL_URL") or os.environ.get("MODEL_BASE_URL") or DEFAULT_BASE_URL
     ).strip()
+    thinking_key = disable_thinking_key or os.environ.get(
+        "MAAS_DISABLE_THINKING_KEY", ""
+    ).strip() or None
     if not api_key or not model:
         raise ValueError("MODEL_API_KEY and MODEL_NAME are required")
     return HuaweiMaasClient(
@@ -406,6 +424,7 @@ def create_maas_client_from_env(
         model=model,
         connect_seconds=connect_seconds,
         read_seconds=read_seconds,
+        disable_thinking_key=thinking_key,
     )
 
 

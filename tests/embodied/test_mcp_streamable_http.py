@@ -59,6 +59,18 @@ def test_initialize_and_tools_list(server):
             "embodied_observe", "embodied_kinematic_precheck", "zygos_math_asset"})
 
 
+def test_observe_exposes_authoritative_task_instruction(server):
+    outcome = call_tool(server, "embodied_observe", {
+        "session_id": "observe-equation", "task_family": "solve_equation", "seed": 0,
+        "include_images": False,
+    })
+    instruction = outcome["task_instruction"]
+    assert " + ? = " in instruction
+    assert instruction.endswith(": place the answer digit in the slot")
+    assert "solve_equation (seed" not in instruction
+    assert "equation" not in outcome
+
+
 def test_math_asset_exact_linear(server):
     outcome = call_tool(server, "zygos_math_asset",
                         {"asset_id": "solve_linear", "input": {"a": 3, "b": 5, "c": 20}})
@@ -126,3 +138,38 @@ def test_full_episode_verify_finish_and_rsi_distill(server):
     assert distill["admitted"]
     assert (rsi_distiller.SKILLS_DIR / "stack_blocks_v1.py").is_file()
     assert (rsi_distiller.SKILLS_DIR / "stack_blocks_v1.json").is_file()
+
+
+def test_cell_exposes_latest_real_gripper_state(server):
+    sid = "gripper-state"
+    code = POLICY_SETUP + '''
+loc = robo.locate("red block")
+c = list(loc.center_xyz)
+robo.move_to([c[0], c[1], c[2] + 0.10], arm="left", pitch=45, path="direct")
+robo.move_to(c, arm="left", pitch=45, path="direct")
+g = robo.set_gripper("left", "close")
+assert g.holding == "red block"
+'''
+    grasped = call_tool(server, "embodied_python_cell", {"session_id": sid, "code": code})
+    assert grasped["exception"] is None, grasped
+    assert grasped["stdout"] == "", "snapshot must not depend on model print output"
+    assert len(grasped["tcp"]["left"]) == 3
+    assert grasped["holding"]["left"] == "red block"
+    assert [item["tool"] for item in grasped["last_primitives"]] == [
+        "locate", "move_to", "move_to", "set_gripper",
+    ]
+    assert grasped["last_primitives"][-1]["summary"]["holding"] == "red block"
+    assert grasped["gripper_state"]["left"]["holding"] == "red block"
+    assert grasped["gripper_state"]["left"]["width_m"] > 0
+    assert [op["tool"] for op in grasped["operations"]] == [
+        "locate", "move_to", "move_to", "set_gripper",
+    ]
+    assert grasped["operations"][-1]["kwargs"]["arm"] == "left"
+    assert grasped["operations"][-1]["summary"]["holding"] == "red block"
+    assert grasped["operations_truncated"] is False
+    released = call_tool(
+        server, "embodied_python_cell",
+        {"session_id": sid, "code": "robo.set_gripper('left', 'open')"},
+    )
+    assert released["exception"] is None, released
+    assert released["gripper_state"]["left"]["holding"] is None

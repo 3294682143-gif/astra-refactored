@@ -54,7 +54,7 @@ LIBERO_FRANKA_PROFILE = BackendCapabilityProfile(
     prompt_constraints=(
         "Single Franka arm (always arm='left'; home('both') folds back to the initial pose); "
         "grasp at the object body centre of mass (tall bottles slip at the cap); "
-        "one move_to traversal must stay <= 0.24 m (longer traversals are auto-segmented by the backend); "
+        "one move_to traversal must stay <= 0.22 m; use explicit intermediate waypoint cells for longer moves; "
         "carry high above any rim and release straight down into the cavity.",
     ),
 )

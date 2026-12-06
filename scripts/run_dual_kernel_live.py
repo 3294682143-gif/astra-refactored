@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -35,7 +36,7 @@ TASK_PROMPTS = {
 
 WATCH_KINDS = {"CONTRACT", "R0_REVIEW", "KINEMATIC_CHECK", "PYTHON_CELL", "VERIFY_SCENE",
                "RSI_DISTILL", "FINAL", "ACTION_PARSE_FAILED", "RSI_REUSE", "M1_PLAN",
-               "MATH_ASSET"}
+               "MATH_ASSET", "model_returned", "effect_returned"}
 
 
 def _libero_instruction(task_family: str) -> str:
@@ -58,6 +59,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-cells", type=int, default=16)
     parser.add_argument("--max-prechecks", type=int, default=20)
     parser.add_argument("--max-r0", type=int, default=2)
+    parser.add_argument("--max-model-calls", type=int, default=64)
+    parser.add_argument("--problem-seconds", type=float, default=1200.0)
     parser.add_argument("--verify-rsi-reuse", action="store_true")
     parser.add_argument("--export-video", action="store_true")
     parser.add_argument("--out", default=str(ROOT / "var" / "astra" / "embodied_live"))
@@ -124,6 +127,12 @@ def _run_accounting(result: dict, client) -> tuple[int | None, int | None]:
     return logical, total_tokens
 
 
+def _result_events(result: dict, observed_events: list[dict]) -> list[dict]:
+    """Keep Host-observed events when a failed run has no final event array."""
+    rows = result.get("events")
+    return rows if isinstance(rows, list) else observed_events
+
+
 def _rsi_reused(result: dict) -> bool:
     rows = (result.get("events") or result.get("sessionLog")
             or result.get("session_log") or [])
@@ -139,11 +148,12 @@ def _rsi_reused(result: dict) -> bool:
 def main() -> int:
     args = parse_args()
     if args.model:
-        import os
-
         os.environ["MODEL_NAME"] = args.model
+    if args.backend == "libero":
+        os.environ["ASTRA_LIBERO_RUNS_ROOT"] = str(Path(args.out).resolve() / "live_runs")
     import user_agent
     from mathagent.huawei_maas_client import create_maas_client_from_env
+    from python.astra_bridge.public_chat_port import PublicChatPort
 
     problem = (TASK_PROMPTS.get(args.task_family) if args.backend != "libero"
                else None) or _libero_instruction(args.task_family)
@@ -153,12 +163,18 @@ def main() -> int:
         if isinstance(event, dict):
             kind = event.get("kind") or event.get("event") or event.get("type")
             if kind in WATCH_KINDS:
-                brief = {k: v for k, v in event.items()
-                         if k in ("verdict", "revision", "cell", "solved", "status", "reason")}
+                payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+                merged = {**event, **payload}
+                brief = {k: merged[k] for k in (
+                    "requestId", "phase", "transportStatus", "dispatchState",
+                    "action", "verdict", "revision", "cell", "cellIndex", "solved",
+                    "status", "reason",
+                ) if k in merged}
                 print(f"[DUAL] {kind} {brief}", flush=True)
             events.append(event)
 
-    client = create_maas_client_from_env()
+    connector = create_maas_client_from_env()
+    client = PublicChatPort(connector, request_seconds=args.problem_seconds)
     model_name = args.model or __import__("os").environ.get("MODEL_NAME", "unknown")
     print(f"[INIT] backend={args.backend} task={args.task_family} seed={args.seed} model={model_name}",
           flush=True)
@@ -166,7 +182,7 @@ def main() -> int:
         client=client, engine="ts", domain="embodied", backend=args.backend,
         task_family=args.task_family, seed=args.seed,
         max_cells=args.max_cells, max_prechecks=args.max_prechecks, max_r0=args.max_r0,
-        problem_seconds=600, observer=observer,
+        max_model_calls=args.max_model_calls, problem_seconds=args.problem_seconds, observer=observer,
     )
     started = time.perf_counter()
     result = agent.solve(problem)
@@ -207,8 +223,16 @@ def main() -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     record = {
-        "metrics": metrics, "cell_history": cell_history, "events": result.get("events"),
+        "metrics": metrics, "cell_history": cell_history,
+        "events": _result_events(result, events),
         "result_keys": sorted(result.keys()),
+        "error": {
+            "code": result.get("code"),
+            "stage": result.get("stage"),
+            "reason": result.get("reason"),
+            "stopReason": result.get("stopReason"),
+            "childCode": result.get("childCode"),
+        },
         "sessionLog": session_log,
     }
     record_path = out / f"dual_{tag}.json"
@@ -218,7 +242,8 @@ def main() -> int:
 
     reuse_summary = None
     if args.verify_rsi_reuse and metrics["status"] == "SOLVED":
-        reuse_client = create_maas_client_from_env()
+        reuse_connector = create_maas_client_from_env()
+        reuse_client = PublicChatPort(reuse_connector, request_seconds=300.0)
         reuse_agent = user_agent.ReasoningAgent(
             client=reuse_client, engine="ts", domain="embodied", backend=args.backend,
             task_family=args.task_family, seed=42, max_r0=args.max_r0, problem_seconds=300,
@@ -237,12 +262,26 @@ def main() -> int:
         print("RSI_REUSE:", json.dumps(reuse_summary), flush=True)
         metrics["rsi_reuse"] = reuse_summary
 
+        record_path.write_text(json.dumps(record, ensure_ascii=False, default=str, indent=2))
     if args.export_video:
-        from scripts.compose_demo_video import compose_from_record
+        if metrics["status"] != "SOLVED":
+            print("VIDEOS: SKIPPED (run is not SOLVED)", flush=True)
+        else:
+            if args.backend == "libero":
+                os.environ["ASTRA_LIBERO_RUNS_ROOT"] = str(out.resolve() / "replay_runs")
+            from scripts.compose_demo_video import compose_from_record
 
-        videos = compose_from_record(record_path, out)
-        print("VIDEOS:", json.dumps(videos, ensure_ascii=False), flush=True)
-    return 0 if metrics["status"] == "SOLVED" else 1
+            videos = compose_from_record(record_path, out)
+            print("VIDEOS:", json.dumps(videos, ensure_ascii=False), flush=True)
+    if metrics["status"] != "SOLVED":
+        return 1
+    if reuse_summary is not None and (
+        reuse_summary["status"] != "SOLVED"
+        or reuse_summary["rsi_reused"] is not True
+        or reuse_summary["logical_model_calls"] != 0
+    ):
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

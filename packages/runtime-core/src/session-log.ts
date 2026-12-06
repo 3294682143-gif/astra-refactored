@@ -44,6 +44,7 @@ export const SESSION_LOG_KIND = [
   "ROUTE",
   "RSI_REUSE",
   "MATH_ASSET",
+  "CELL_DUPLICATE_REJECTED",
 ] as const;
 export type SessionLogKind = (typeof SESSION_LOG_KIND)[number];
 

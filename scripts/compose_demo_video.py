@@ -56,8 +56,6 @@ def _duration_resample(frames: list, target_s: float = 15.0) -> list:
     if not frames:
         return frames
     target = int(round(target_s * 20))
-    if len(frames) <= target:
-        return frames
     indices = np.linspace(0, len(frames) - 1, target).round().astype(int)
     return [frames[int(i)] for i in indices]
 
@@ -140,12 +138,20 @@ def _replay(record: dict):
             # Same session id for every cell: the sandbox worker is reused so
             # helper definitions persist across the atomic short cells.
             outcome = sandbox.execute_cell("replay-session", code, timeout_s=30)
-            if not outcome.ok:
-                raise RuntimeError(f"replay cell {index} failed: {outcome.exception}")
+            # A recorded assertion can follow real primitive calls and be
+            # repaired by a later model cell. Replay that history verbatim;
+            # the final physical judge, not outcome.ok, decides acceptance.
+            if outcome.outcome == "OUTCOME_UNKNOWN":
+                raise RuntimeError(f"replay cell {index} reached OUTCOME_UNKNOWN; replay stopped")
         if hasattr(backend, "_frames") and backend._frames:
             frames = list(backend._frames)
         else:
-            primitives = getattr(backend, "_primitives", None) or backend.primitives
+            primitives = getattr(backend, "_primitives", None)
+            if primitives is None:
+                toolkit = getattr(backend, "_toolkit", None)
+                primitives = getattr(toolkit, "_primitives", None)
+            if primitives is None:
+                primitives = backend.primitives
             frames = list(primitives.frame_slice(0))
         judge = backend.verify_physical()
         return frames, judge, backend_kind

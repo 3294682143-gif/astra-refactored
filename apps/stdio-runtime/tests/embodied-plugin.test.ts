@@ -17,6 +17,7 @@ test("M1 goal classification covers the six goal kinds", () => {
   assert.equal(classifyEmbodiedGoal("open the drawer and close the door"), "ARTICULATED_MANIP");
   assert.equal(classifyEmbodiedGoal("organize the table and tidy all tools"), "MULTI_STEP_CHORE");
   assert.equal(classifyEmbodiedGoal("solve the equation and place the answer digit"), "MATH_EMBODIED_HYBRID");
+  assert.equal(classifyEmbodiedGoal("stack the blocks after solving 2*x + 1 = 5"), "MATH_EMBODIED_HYBRID");
 });
 
 test("M1 contract carries the full obligation DAG and physical features", () => {

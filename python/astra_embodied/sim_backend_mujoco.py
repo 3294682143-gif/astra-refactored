@@ -492,10 +492,14 @@ class MujocoTabletopDualArmBackend:
         for index, inset in enumerate(insets[:2]):
             canvas.paste(Image.fromarray(inset), (960, index * 240))
         draw = ImageDraw.Draw(canvas)
+        # Initial settling is recorded before the authoritative initial_xyz
+        # snapshot exists. The HUD must not invoke the judge in that window.
+        solved = (self._judge(settle=False)["solved"]
+                  if hasattr(self, "initial_xyz") else False)
         hud = [
             "Tier-2 MuJoCo Rigid Physics",
             f"task={self.task_family}  sim_t={self.data.time:.2f}s  steps={self.steps}",
-            f"solved={self._judge(settle=False)['solved']}  holding={self.holding}",
+            f"solved={solved}  holding={self.holding}",
             "cam_demo_iso | cam_head | cam_left_wrist",
         ]
         for line, text in enumerate(hud):

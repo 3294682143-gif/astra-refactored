@@ -27,6 +27,7 @@ if str(PYRUA_ROOT / "src") not in sys.path:
 
 LIBERO_CAMERAS = {"cam_head": "agentview_high.png", "cam_left_wrist": "wrist_high.png",
                   "cam_right_wrist": "wrist_high.png"}
+MAX_CELL_MOVE_M = 0.22
 
 
 def list_libero_tasks(suite: str) -> list[dict]:
@@ -60,7 +61,8 @@ class LiberoSimulationBackend:
         self.task_family = f"{suite}:task{task}"
         self.suite, self.task_index, self.seed = suite, int(task), int(seed)
         self.instruction = instruction or f"{suite} task {task} (seed {seed})"
-        self.out_dir = Path(out_dir or (PYRUA_ROOT / "runs" / f"astra_{suite}_t{task}_s{seed}"))
+        runs_root = Path(os.environ.get("ASTRA_LIBERO_RUNS_ROOT", PYRUA_ROOT / "runs"))
+        self.out_dir = Path(out_dir or (runs_root / f"astra_{suite}_t{task}_s{seed}"))
         self.out_dir.mkdir(parents=True, exist_ok=True)
         cell = Cell(suite=suite, task=self.task_index, seed=seed, cuda_device=cuda_device)
         self._toolkit, self._daemons = boot(cell, self.out_dir, env_only=True)
@@ -184,20 +186,22 @@ class LiberoSimulationBackend:
                 "collides": False, "violations": (), "evidence_tier": "SENSOR_VERIFIED"}
 
     def _move_to(self, d: dict):
-        # RPent rejects traversals > 0.30 m; auto-segment long moves into <=0.22 m
-        # steps (generic geometry, no per-object hacks) with holding verification
-        # after each segment.
+        # Automatic multi-segment RPC motion can exceed the absolute 30 s cell
+        # watchdog. Reject it before any physics step so the model can choose
+        # an explicit nearby waypoint instead of receiving OUTCOME_UNKNOWN.
         target = np.asarray([float(v) for v in d["xyz"]], dtype=float)
         current = self._eef()
         distance = float(np.linalg.norm(target - current))
-        if distance <= 0.24:
-            return self._move_once(d)
-        segments = int(np.ceil(distance / 0.22))
-        result: dict = {}
-        for i in range(1, segments + 1):
-            waypoint = current + (target - current) * (i / segments)
-            result = self._move_once({**d, "xyz": [float(v) for v in waypoint]})
-        return result
+        if distance > MAX_CELL_MOVE_M:
+            # Models commonly round coordinates to four decimals; leave 1 cm
+            # margin so the suggested waypoint cannot cross the strict gate.
+            waypoint = current + (target - current) * ((MAX_CELL_MOVE_M - 0.01) / distance)
+            return {"ok": False, "reason": "segment_required",
+                    "final_dist_m": distance, "steps_used": 0, "collides": False,
+                    "violations": (), "max_cell_move_m": MAX_CELL_MOVE_M,
+                    "next_waypoint_xyz": [float(v) for v in waypoint],
+                    "evidence_tier": "EXACT_KINEMATIC"}
+        return self._move_once(d)
 
     def _set_gripper(self, d: dict):
         cmd = d.get("cmd", "open")
@@ -231,12 +235,11 @@ class LiberoSimulationBackend:
                 "holding": holding, "width_m": width, "evidence_tier": "SENSOR_VERIFIED"}
 
     def _home(self, d: dict):
-        # move_to rejects x/y traversals longer than 0.30 m (the home pose is
-        # 0.33 m away from the basket): split the return into <=0.25 m segments.
+        # Use the same bounded segment length as the cell-level move gate.
         current = self._eef()
         target = np.asarray(self._home_eef, dtype=float)
         distance = float(np.linalg.norm(target - current))
-        segments = max(1, int(np.ceil(distance / 0.25)))
+        segments = max(1, int(np.ceil(distance / MAX_CELL_MOVE_M)))
         for i in range(1, segments + 1):
             waypoint = current + (target - current) * (i / segments)
             self._move_to({"xyz": [float(v) for v in waypoint], "max_steps": 150})
