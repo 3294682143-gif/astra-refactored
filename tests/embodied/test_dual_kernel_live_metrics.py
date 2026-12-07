@@ -1,7 +1,7 @@
 """Dual-kernel live runner accounting regressions (no network or credentials)."""
 from __future__ import annotations
 
-from scripts.compose_demo_video import _duration_resample, _replay
+from scripts.compose_demo_video import _duration_resample, _replay, _split_replay_cell
 from scripts.run_dual_kernel_live import _result_events, _run_accounting, _rsi_reused
 
 
@@ -83,6 +83,26 @@ def test_video_duration_resample_extends_short_and_bounds_long_sequences():
     assert _duration_resample([], target_s=15.0) == []
 
 
+def test_replay_split_preserves_primitive_order_and_single_cells():
+    source = (
+        "loc = robo.locate('block')\n"
+        "r = robo.move_to([0, 0, 0.2], arm='left')\n"
+        "assert r.ok\n"
+        "g = robo.set_gripper('left', 'close')\n"
+        "assert g.holding\n"
+        "r = robo.move_to([0, 0, 0.3], arm='left')\n"
+    )
+    stages = _split_replay_cell(source)
+
+    assert len(stages) == 3
+    assert "robo.locate" in stages[0] and "robo.move_to" in stages[0]
+    assert "assert r.ok" in stages[0]
+    assert "set_gripper" in stages[1] and "assert g.holding" in stages[1]
+    assert "move_to" in stages[2]
+    single = "g = robo.set_gripper('right', 'open')\nassert g.holding is None"
+    assert _split_replay_cell(single) == [single]
+
+
 def test_libero_replay_uses_toolkit_owned_frames(monkeypatch):
     from types import SimpleNamespace
 
@@ -97,6 +117,8 @@ def test_libero_replay_uses_toolkit_owned_frames(monkeypatch):
 
         def execute_cell(self, session_id, code, timeout_s=30):
             codes.append((session_id, code, timeout_s))
+            if "FAIL" in code:
+                return SimpleNamespace(ok=False, outcome=None, exception="boom", refused=None)
             return SimpleNamespace(ok=True, outcome=None)
 
         def close_all(self):
@@ -122,3 +144,25 @@ def test_libero_replay_uses_toolkit_owned_frames(monkeypatch):
     assert kind == "libero"
     assert codes == [("replay-session", "model cell", 30)]
     assert closed == [True]
+
+    codes.clear()
+    record["cell_history"] = ["composite cell"]
+    record["replay_cell_history"] = ["stage one", "stage two"]
+    _replay(record)
+    assert codes == [
+        ("replay-session", "stage one", 30),
+        ("replay-session", "stage two", 30),
+    ]
+
+    codes.clear()
+    record.pop("replay_cell_history")
+    record["cell_history"] = [
+        "marker = 'FAIL'\nr = robo.move_to([0, 0, 0.2], arm='left')\n"
+        "g = robo.set_gripper('left', 'close')",
+        "robo.home('both')",
+    ]
+    _replay(record)
+    assert len(codes) == 2
+    assert "move_to" in codes[0][1]
+    assert codes[1][1] == "robo.home('both')"
+    assert all("set_gripper" not in code for _, code, _ in codes)

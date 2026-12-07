@@ -16,25 +16,36 @@ from .sandbox_audit import make_builtins
 
 
 class RoboRpcProxy:
-    """Policy-facing robo object: every public method becomes an RPC call."""
+    """Policy-facing robo object with RPC methods and a read-only task property."""
 
     def __init__(self, conn):
         object.__setattr__(self, "_conn", conn)
 
+    def _roundtrip(self, message):
+        conn = object.__getattribute__(self, "_conn")
+        conn.send(message)
+        kind, payload = conn.recv()
+        if kind == "rpc_error":
+            error_type, _, text = str(payload).partition(":")
+            if error_type == "EpisodeFinished":
+                raise EpisodeFinished(text.strip())
+            raise RuntimeError(payload) from None
+        return payload
+
+    @property
+    def task(self) -> str:
+        return self._roundtrip(("rpc_read", "task"))
+
+    @property
+    def holding(self):
+        return self._roundtrip(("rpc_read", "holding"))
+
     def __getattr__(self, name):
         if name.startswith("_"):
             raise AttributeError(name)
-        conn = object.__getattribute__(self, "_conn")
 
         def call(*args, **kwargs):
-            conn.send(("rpc", name, args, kwargs))
-            kind, payload = conn.recv()
-            if kind == "rpc_error":
-                error_type, _, text = str(payload).partition(":")
-                if error_type == "EpisodeFinished":
-                    raise EpisodeFinished(text.strip())
-                raise RuntimeError(payload)
-            return payload
+            return self._roundtrip(("rpc", name, args, kwargs))
 
         return call
 

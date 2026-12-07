@@ -25545,8 +25545,8 @@ Authoritative scene instruction: ${observedInstruction}`;
   const backendProfile = initObs?.backend_profile ?? {};
   const singleFranka = backendProfile.arm_mode === "single";
   const armConstraint = singleFranka ? "This is a SINGLE Franka arm: always use arm='left'; home('both') folds to the initial pose." : "Dual-arm ARX-X5: assign arm='left'|'right' per motion; home('both').";
-  const postLocateConstraint = singleFranka ? "After a successful locate-only cell, the next cell must contain exactly one move_to to a high waypoint above the observed center_xyz; do not add a gripper call or a second motion." : "After a successful locate, the next DISTINCT cell must open the gripper and move_to the observed center_xyz; never repeat a locate-only cell.";
-  const physicalCellContract = singleFranka ? "LIBERO CELL TIMING CONTRACT: each cell contains AT MOST ONE state-changing robo call: one move_to OR one set_gripper OR one home. locate() must be in a separate read-only cell; never combine it with motion or gripper actions. Each move_to current-to-target distance must be <=0.22 m; use explicit intermediate waypoint cells and never rely on automatic multi-segment traversal. Use separate high-approach, descend, close, vertical-lift, lateral-carry, hover, open and vertical-retreat cells, checking each result. Do not combine release with home. If open reports terminal success/solved, verify/finish without another motion because the environment is locked. Keep code <900 UTF-8 bytes; the 30s watchdog is absolute." : 'HIGH-SAFE CELL CONTRACT: every physical cell must end at a high safe pose (z>=table_z+0.12) or home. Grasp cell: above(z+0.12) -> locate -> grasp(c) -> close -> require g.holding is not None -> vertical_lift(z+0.12). Carry/release cell: over(tz+0.12) -> hover(tz+0.03) -> open -> vertical_retreat(tz+0.12). Only after that safe high retreat may the next cell call robo.home("both"). Each cell is <900 UTF-8 bytes and <12s; every ARX-X5 move_to explicitly uses pitch=45, path="direct".';
+  const postLocateConstraint = singleFranka ? "After a successful locate, use its current center_xyz immediately: one cell may combine locate with at most one move_to and, for descend/close, one set_gripper. Never copy initialScene coordinates as literals." : "After a successful locate, the next DISTINCT cell must open the gripper and move_to the observed center_xyz; never repeat a locate-only cell.";
+  const physicalCellContract = singleFranka ? "LIBERO CELL TIMING CONTRACT: each cell contains AT MOST ONE move_to, with current-to-target distance <=0.44 m; the backend executes at most two <=0.22 m segments and verifies holding after each. A cell may combine locate or set_gripper with that move_to. Typical stages: locate+high approach -> descend+close -> vertical lift+locate container -> carry to the fixed release target -> open. Close is allowed only immediately after move_to(c) reaches c=list(loc.center_xyz) itself, with c[2] equal to the currently located body-centre height; never close at a high-approach, lift, carry or container waypoint. Only distances >0.44 m need an explicit intermediate waypoint. Use current locate center_xyz offsets rather than copied initialScene literals. Do not combine release with home. If open reports terminal success/solved, verify/finish without another motion because the environment is locked. Keep code <900 UTF-8 bytes; the 30s watchdog is absolute." : 'HIGH-SAFE CELL CONTRACT: every physical cell must end at a high safe pose (z>=table_z+0.12) or home. Grasp cell: above(z+0.12) -> locate -> grasp(c) -> close -> require g.holding is not None -> vertical_lift(z+0.12). Carry/release cell: over(tz+0.12) -> hover(tz+0.03) -> open -> vertical_retreat(tz+0.12). Only after that safe high retreat may the next cell call robo.home("both"). Each cell is <900 UTF-8 bytes and <12s; every ARX-X5 move_to explicitly uses pitch=45, path="direct". Never copy initialScene target coordinates as literals; locate the current target in the same physical cell and derive offsets from center_xyz.';
   const routeAdvice = EmbodiedDomainPlugin.routeKnowledgeAndTools(contract, [], []);
   const selfCert = EmbodiedDomainPlugin.extractSelfCertificate(null);
   if (selfCert.accepted)
@@ -25668,12 +25668,68 @@ ${singleFranka ? `${physicalCellContract}
   }
   const planSteps = orderedPlanSteps(planText);
   let planStepIndex = 0;
+  let pendingMoveTarget = null;
+  let pendingMoveAttempts = 0;
+  const acceptedMoveTargets = [];
+  const asVec3 = (value) => Array.isArray(value) && value.length === 3 && value.every((item) => typeof item === "number" && Number.isFinite(item)) ? [...value] : null;
+  const vecDistance = (a, b) => Math.sqrt(a.reduce((total, value, index) => total + (value - b[index]) ** 2, 0));
+  const sameVec = (a, b, tolerance = 5e-3) => vecDistance(a, b) <= tolerance;
+  const clearPendingMove = () => {
+    pendingMoveTarget = null;
+    pendingMoveAttempts = 0;
+  };
+  const updateMotionProgress = (observation) => {
+    const operations = Array.isArray(observation?.operations) ? observation.operations : [];
+    for (const op of operations) {
+      const summary = op?.summary ?? {};
+      if ((op?.tool === "set_gripper" || op?.tool === "home") && summary.ok !== false) {
+        clearPendingMove();
+        acceptedMoveTargets.length = 0;
+        continue;
+      }
+      if (op?.tool !== "move_to")
+        continue;
+      const target = asVec3(summary.target_xyz);
+      if (target === null)
+        continue;
+      if (summary.reason === "segment_required") {
+        if (pendingMoveTarget === null)
+          pendingMoveTarget = target;
+        pendingMoveAttempts += 1;
+        continue;
+      }
+      if (summary.ok === true) {
+        acceptedMoveTargets.push(target);
+        if (acceptedMoveTargets.length > 6)
+          acceptedMoveTargets.shift();
+        if (pendingMoveTarget !== null)
+          pendingMoveAttempts += 1;
+        if (pendingMoveTarget !== null && sameVec(target, pendingMoveTarget))
+          clearPendingMove();
+      }
+    }
+  };
+  const motionProgressFeedback = () => {
+    const messages = [];
+    if (pendingMoveTarget !== null) {
+      messages.push(`Pending motion target: ${JSON.stringify(pendingMoveTarget)}; attempts=${pendingMoveAttempts}. Continue toward this same destination from current TCP. Do not change its height or return to earlier waypoints; after each intermediate waypoint, request this same target again so the backend can supply a fresh next_waypoint_xyz.`);
+    }
+    const count = acceptedMoveTargets.length;
+    const repeated = count >= 2 && sameVec(acceptedMoveTargets[count - 1], acceptedMoveTargets[count - 2]);
+    const backtracked = count >= 3 && sameVec(acceptedMoveTargets[count - 1], acceptedMoveTargets[count - 3]) && vecDistance(acceptedMoveTargets[count - 2], acceptedMoveTargets[count - 1]) > 0.03;
+    if (repeated || backtracked) {
+      messages.push("WAYPOINT_OSCILLATION: the latest accepted moves repeat or backtrack. Stop reversing; keep the pending semantic destination fixed, use current TCP plus next_waypoint_xyz for one forward step, then release/verify at that destination instead of restarting.");
+    }
+    return messages.join(" ");
+  };
+  const placementRoutine = singleFranka ? "For a walled basket/container, release over the located cavity centre at z=center_xyz[2]+0.14..0.16; keep that exact final target fixed across intermediate waypoints and never descend through the rim." : "Real-physics routine: open the gripper before approaching; approach via a waypoint 10 cm above the target; for placement hover 3 cm above the target then open to release; after release retreat vertically 10 cm before any lateral motion. Use pitch=45 for grasp/place/transit.";
   const executorPrompt = (observations2, lastVerify) => `Task: ${problem}
 ${layoutContract}
 Obligations: ${EMBODIED_OBLIGATION.join(",")}
 Budget: cells ${cells}/${budget.maxCells}, prechecks ${prechecks}/${budget.maxPrechecks}
 ` + (planSteps.length > 0 ? `Current ordered plan step ${Math.min(planStepIndex + 1, planSteps.length)}/${planSteps.length}: ${planSteps[planStepIndex] ?? "ALL_DISPATCHED; use real verification before finish"}
-` : "") + `Successful math results: ${JSON.stringify(Array.from(mathAssetCache.values(), (value) => value?.answer ?? value?.result ?? value))}
+` : "") + `Motion progress feedback: ${motionProgressFeedback() || "none"}
+Successful math results: ${JSON.stringify(Array.from(mathAssetCache.values(), (value) => value?.answer ?? value?.result ?? value))}
 Passed prechecks: ${JSON.stringify(clearedPrechecks)}
 Anti-spin read-only repeat: ${readOnlyRepeatStreak >= 2 && cells === 0}; if true, output a physical cell now; do not call math_asset or repeat precheck.
 Exact math evidence ready: ${mathEvidenceReady}; if true, math_asset is FORBIDDEN: use the cached answer to select the target and proceed to precheck or a cell; do not claim physical completion without verify.
@@ -25684,7 +25740,7 @@ Recent observations: ${JSON.stringify(observations2.slice(-4))}
 Recent cell code: ${JSON.stringify(cellHistory.slice(-2))}
 Last verify digest: ${JSON.stringify(lastVerify)}
 Answer with one JSON action per turn \u2014 a SINGLE compact JSON object, no markdown fences, no prose: {"action":"precheck"|"cell"|"verify"|"finish"|"unsolved"|"math_asset", ...}. ${armConstraint} ${physicalCellContract}
-For solve_equation/math_equation tasks, the FIRST action must be math_asset with assetId="solve_linear" and input={a,b,c}; do not select a digit, precheck or execute a cell before its exact answer is present. call it at most once for the same input; when its answer is already present in recent observations, use that answer to select the target and proceed to precheck/cell instead of repeating the call. its result is computational evidence only and never closes physical obligations. Do not repeat approach or math_asset after they succeed. If lastVerify.solved is true and lastVerify.open_obligations is empty, DO NOT call verify again \u2014 immediately output {"action":"finish","status":"success"}. If two consecutive verify calls still return open obligations, issue a repair cell or precheck that changes a physical variable instead of repeating verify. After every move_to, check result.ok and result.final_dist_m; if motion failed, change path or pose instead of repeating it. Real-physics routine: open the gripper before approaching; approach via a waypoint 10 cm above the target; for placement hover 3 cm above the target then open to release; after release retreat vertically 10 cm before any lateral motion. Use pitch=45 for grasp/place/transit. Use pitch=45 for grasp/place/transit. Repair attempts must carry repair:{witness, changedVariables[]}. Cell API: robo.locate(text) returns LocateResult; require found=true and ambiguous=false, then use list(loc.center_xyz) and loc.grasp_yaw. Do not guess xyz/position/pos fields or dict methods. robo.move_to([x,y,z], arm=arm, pitch=45, path="direct"); robo.set_gripper(arm, "open"|"close"); robo.home("both"). Always pass "left"|"right" as set_gripper's first argument and inspect its returned holding field. There are no open_gripper or close_gripper primitives. robo is already injected; never import robo. When gripper_state[arm].holding is a non-empty object id, the grasp is COMPLETE: the next cell must carry that object toward the observed placement target; do not close again or repeat the grasp. If holding is null after closing, re-locate and retry the grasp instead. After a confirmed grasp, lift vertically 10 cm before any lateral motion and require holding to persist; if holding is lost, stop the carry and re-grasp. Treat plan as an ORDERED checklist, not a new task each turn: match recent cells and observations to completed steps, then execute ONLY the earliest incomplete step. Each cell's operations[] is the authoritative ordered primitive record with kwargs and summary; when move_to returned ok=true for a target, that motion is complete and must not be repeated. Never restart at step 1 or repeat a completed locate, precheck, approach or grasp. Cell input is always {"action":"cell","code":"<python using robo>"}; operations[] in observations is read-only receipt metadata, never a substitute for the required code string. Read gripper results only as g.holding and g.width_m: no g.get(...), no robo.get_gripper_state, and never import robo.`;
+For solve_equation/math_equation tasks, the FIRST action must be math_asset with assetId="solve_linear" and input={a,b,c}; do not select a digit, precheck or execute a cell before its exact answer is present. call it at most once for the same input; when its answer is already present in recent observations, use that answer to select the target and proceed to precheck/cell instead of repeating the call. its result is computational evidence only and never closes physical obligations. Do not repeat approach or math_asset after they succeed. If lastVerify.solved is true and lastVerify.open_obligations is empty, DO NOT call verify again \u2014 immediately output {"action":"finish","status":"success"}. If two consecutive verify calls still return open obligations, issue a repair cell or precheck that changes a physical variable instead of repeating verify. After every move_to, check result.ok and result.final_dist_m; if motion failed, change path or pose instead of repeating it. ${placementRoutine} Repair attempts must carry repair:{witness, changedVariables[]}. Cell API: robo.locate(text) returns LocateResult; require found=true and ambiguous=false, then use list(loc.center_xyz) and loc.grasp_yaw. Do not guess xyz/position/pos fields or dict methods. robo.move_to([x,y,z], arm=arm, pitch=45, path="direct"); robo.set_gripper(arm, "open"|"close"); robo.home("both"). Always pass "left"|"right" as set_gripper's first argument and inspect its returned holding field. There are no open_gripper or close_gripper primitives. robo is already injected; never import robo. When gripper_state[arm].holding is a non-empty object id, the grasp is COMPLETE: the next cell must carry that object toward the observed placement target; do not close again or repeat the grasp. If holding is null after closing, re-locate and retry the grasp instead. After a confirmed grasp, lift vertically 10 cm before any lateral motion and require holding to persist; if holding is lost, stop the carry and re-grasp. Treat plan as an ORDERED checklist, not a new task each turn: match recent cells and observations to completed steps, then execute ONLY the earliest incomplete step. Each cell's operations[] is the authoritative ordered primitive record with kwargs and summary; when move_to returned ok=true for a target, that motion is complete and must not be repeated. Never restart at step 1 or repeat a completed locate, precheck, approach or grasp. Cell input is always {"action":"cell","code":"<python using robo>"}; operations[] in observations is read-only receipt metadata, never a substitute for the required code string. Read gripper results only as g.holding and g.width_m: no g.get(...), no robo.get_gripper_state, and never import robo.`;
   const observations = [];
   const maxTurns = budget.maxCells + budget.maxPrechecks + 12;
   let turns = 0;
@@ -25947,6 +26003,7 @@ For solve_equation/math_equation tasks, the FIRST action must be math_asset with
         releaseObserved = true;
       }
       const operations = Array.isArray(observation?.operations) ? observation.operations : [];
+      updateMotionProgress(observation);
       const operationFailed = operations.some((op) => op?.ok === false || op?.outcome === "OUTCOME_UNKNOWN" || op?.summary?.ok === false || op?.summary?.collides === true || op?.tool === "locate" && (op?.summary?.found === false || op?.summary?.ambiguous === true) || op?.tool === "set_gripper" && op?.kwargs?.cmd === "close" && !op?.summary?.holding);
       if (operations.length > 0 && observation?.operations_truncated !== true && !result?.exception && !result?.refused && result?.outcome !== "OUTCOME_UNKNOWN" && !operationFailed && planStepIndex < planSteps.length) {
         planStepIndex += 1;

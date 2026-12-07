@@ -40,7 +40,7 @@ def main() -> int:
     from python.astra_embodied.robot_base import DualArmRobot
 
     task_family = f"libero_object_swap:task{args.task}"
-    backend = create_backend(task_family, seed=args.seed, backend="libero")
+    backend = create_backend(task_family, seed=args.seed, backend="libero", record_video=True)
     robot = DualArmRobot(backend, ledger=Ledger())
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

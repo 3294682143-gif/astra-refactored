@@ -373,9 +373,16 @@ class ZygosEmbodiedMcpService:
             if solved:
                 return {"solved": True, "skill_name": meta["skill_name"],
                         "backend_tier": expected_tier, "attempted": attempted,
-                        "verification": verification, "cell_history": history}
-        return {"solved": False, "reason": "no certified skill closed the fresh layout",
-                "attempted": attempted, "backend_tier": expected_tier}
+                        "verification": verification, "cell_history": history,
+                        "replay_cells": meta.get("replay_cells", history)}
+        failure = {"solved": False, "reason": "no certified skill closed the fresh layout",
+                   "attempted": attempted, "backend_tier": expected_tier}
+        if attempted:
+            failure["verification"] = verification
+            failure["cell_history"] = history
+            failure["cell_exception"] = outcome.get("exception")
+            failure["cell_env_steps"] = outcome.get("env_steps")
+        return failure
 
     def _finish(self, d: dict) -> dict:
         session = self.session(d["session_id"])

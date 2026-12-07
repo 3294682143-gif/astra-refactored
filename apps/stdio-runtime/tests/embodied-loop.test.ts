@@ -952,7 +952,7 @@ test("Phase2: rejected robo import produces actionable feedback for a distinct r
   assert.match(prompts[1]!, /submit a DISTINCT cell using robo\.\* directly/u);
 });
 
-test("Phase2: Franka profile keeps one-stateful-primitive cells through M1 revision and execution", async () => {
+test("Phase2: Franka profile keeps bounded two-segment cells through M1 revision and execution", async () => {
   const { ports } = portsFor({
     executor: [JSON.stringify({ action: "unsolved" })],
     r0: (role, revision) => role === "KINEMATIC_SAFETY" && revision === 0
@@ -979,12 +979,102 @@ test("Phase2: Franka profile keeps one-stateful-primitive cells through M1 revis
   assert.equal(planners.length, 2);
   for (const request of planners) {
     assert.match(request.prompt, /LIBERO CELL TIMING CONTRACT/u);
-    assert.match(request.prompt, /AT MOST ONE state-changing robo call/u);
-    assert.match(request.prompt, /current-to-target distance must be <=0\.22 m/u);
+    assert.match(request.prompt, /AT MOST ONE move_to/u);
+    assert.match(request.prompt, /current-to-target distance <=0\.44 m/u);
+    assert.match(request.prompt, /at most two <=0\.22 m segments/u);
   }
   const executor = requests.find((request) => request.role === "executor");
-  assert.match(executor!.prompt, /locate\(\) must be in a separate read-only cell/u);
-  assert.match(executor!.prompt, /next cell must contain exactly one move_to/u);
+  assert.match(executor!.prompt, /may combine locate or set_gripper/u);
+  assert.match(executor!.prompt, /use its current center_xyz immediately/u);
+  assert.match(executor!.prompt, /Never copy initialScene coordinates as literals/u);
+  assert.match(executor!.prompt, /never close at a high-approach, lift, carry or container waypoint/u);
   assert.match(executor!.prompt, /terminal success\/solved, verify\/finish without another motion/u);
+  assert.ok(executor!.prompt.includes("z=center_xyz[2]+0.14..0.16"));
   assert.doesNotMatch(executor!.prompt, /HIGH-SAFE CELL CONTRACT/u);
+});
+
+test("Phase2: segment feedback preserves the original destination across intermediate waypoints", async () => {
+  const responses = [
+    {
+      ...CELL_OK,
+      env_steps: 0,
+      operations: [{ tool: "move_to", ok: true, summary: {
+        ok: false, reason: "segment_required", target_xyz: [0.4, 0, 0.16],
+        next_waypoint_xyz: [0.21, 0, 0.16],
+      } }],
+    },
+    {
+      ...CELL_OK,
+      env_steps: 5,
+      operations: [{ tool: "move_to", ok: true, summary: {
+        ok: true, target_xyz: [0.21, 0, 0.16], final_dist_m: 0.008,
+      } }],
+    },
+    {
+      ...CELL_OK,
+      env_steps: 0,
+      operations: [{ tool: "move_to", ok: true, summary: {
+        ok: false, reason: "segment_required", target_xyz: [0.4, 0, 0.05],
+        next_waypoint_xyz: [0.21, 0, 0.05],
+      } }],
+    },
+  ];
+  let cellIndex = 0;
+  const { ports } = portsFor({
+    executor: [
+      JSON.stringify({ action: "cell", code: "robo.move_to([0.4,0,0.16],arm='left')" }),
+      JSON.stringify({ action: "cell", code: "robo.move_to([0.21,0,0.16],arm='left')" }),
+      JSON.stringify({ action: "cell", code: "robo.move_to([0.4,0,0.05],arm='left')" }),
+      JSON.stringify({ action: "unsolved" }),
+    ],
+    cell: () => responses[Math.min(cellIndex++, responses.length - 1)]!,
+  });
+  const prompts: string[] = [];
+  const generate = ports.generate;
+  ports.generate = (request) => {
+    if (request.role === "executor") prompts.push(request.prompt);
+    return generate(request);
+  };
+
+  const result = await runEmbodiedAgentLoop("place an object", "s-segment-target", {}, ports);
+
+  assert.equal(result.status, "WITHHELD");
+  assert.match(prompts[1]!, /Pending motion target: \[0\.4,0,0\.16\]/u);
+  assert.match(prompts[2]!, /Pending motion target: \[0\.4,0,0\.16\]; attempts=2/u);
+  assert.match(prompts[2]!, /Do not change its height or return to earlier waypoints/u);
+  assert.match(prompts[3]!, /Pending motion target: \[0\.4,0,0\.16\]/u);
+  assert.doesNotMatch(prompts[3]!, /Pending motion target: \[0\.4,0,0\.05\]/u);
+});
+
+test("Phase2: accepted A-B-A motion emits waypoint oscillation feedback", async () => {
+  const targets = [[0, 0, 0.16], [0.1, 0, 0.16], [0, 0, 0.16]];
+  let cellIndex = 0;
+  const { ports } = portsFor({
+    executor: [
+      ...targets.map((_, index) => JSON.stringify({ action: "cell", code: `robo.move_to(${index},arm='left')` })),
+      JSON.stringify({ action: "unsolved" }),
+    ],
+    cell: () => {
+      const target = targets[Math.min(cellIndex++, targets.length - 1)]!;
+      return {
+        ...CELL_OK,
+        env_steps: 5,
+        operations: [{ tool: "move_to", ok: true, summary: {
+          ok: true, target_xyz: target, final_dist_m: 0.008,
+        } }],
+      };
+    },
+  });
+  const prompts: string[] = [];
+  const generate = ports.generate;
+  ports.generate = (request) => {
+    if (request.role === "executor") prompts.push(request.prompt);
+    return generate(request);
+  };
+
+  const result = await runEmbodiedAgentLoop("place an object", "s-waypoint-oscillation", {}, ports);
+
+  assert.equal(result.status, "WITHHELD");
+  assert.match(prompts[3]!, /WAYPOINT_OSCILLATION/u);
+  assert.match(prompts[3]!, /Stop reversing; keep the pending semantic destination fixed/u);
 });

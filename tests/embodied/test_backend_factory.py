@@ -50,3 +50,27 @@ def test_auto_falls_back_to_cpu_without_mujoco(monkeypatch):
     assert isinstance(backend, CpuTabletopDualArmBackend)
     assert backend.backend_kind == "cpu"
     assert backend.backend_tier == "tier1_cpu"
+
+
+def test_libero_factory_forwards_video_render_intent(monkeypatch):
+    from python.astra_embodied import sim_backend_libero
+
+    seen = []
+
+    class FakeLiberoBackend:
+        def __init__(self, *, suite, task, seed, record_video=False, **kwargs):
+            seen.append((suite, task, seed, record_video, kwargs))
+
+    monkeypatch.setattr(backend_factory, "libero_available", lambda: True)
+    monkeypatch.setattr(sim_backend_libero, "LiberoSimulationBackend", FakeLiberoBackend)
+
+    for record_video in (False, True):
+        backend = create_backend(
+            "libero_object_swap:task1", seed=7, backend="libero", record_video=record_video
+        )
+        assert backend.backend_kind == "libero"
+
+    assert seen == [
+        ("libero_object_swap", 1, 7, False, {}),
+        ("libero_object_swap", 1, 7, True, {}),
+    ]

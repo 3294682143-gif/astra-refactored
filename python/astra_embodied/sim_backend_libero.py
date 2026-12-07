@@ -28,6 +28,9 @@ if str(PYRUA_ROOT / "src") not in sys.path:
 LIBERO_CAMERAS = {"cam_head": "agentview_high.png", "cam_left_wrist": "wrist_high.png",
                   "cam_right_wrist": "wrist_high.png"}
 MAX_CELL_MOVE_M = 0.22
+LIBERO_STEP_CLIP = 0.035
+LIBERO_TOL_M = 0.012
+LIBERO_MAX_STEPS = 50
 
 
 def list_libero_tasks(suite: str) -> list[dict]:
@@ -52,7 +55,7 @@ class LiberoSimulationBackend:
     """Astra Backend-protocol adapter over PyRUA-Lean's RPent LIBERO host."""
 
     def __init__(self, suite="libero_object_swap", task=2, *, seed=0,
-                 out_dir=None, cuda_device=0, instruction=""):
+                 out_dir=None, cuda_device=0, instruction="", record_video=False):
         from pyrualean.hosts.common import RpentBackend
         from pyrualean.hosts.rpent_libero import Cell, boot
 
@@ -65,7 +68,16 @@ class LiberoSimulationBackend:
         self.out_dir = Path(out_dir or (runs_root / f"astra_{suite}_t{task}_s{seed}"))
         self.out_dir.mkdir(parents=True, exist_ok=True)
         cell = Cell(suite=suite, task=self.task_index, seed=seed, cuda_device=cuda_device)
-        self._toolkit, self._daemons = boot(cell, self.out_dir, env_only=True)
+        self.render_profile = "native_hd" if record_video else "live_light"
+        previous_profile = os.environ.get("ASTRA_LIBERO_RENDER_PROFILE")
+        os.environ["ASTRA_LIBERO_RENDER_PROFILE"] = self.render_profile
+        try:
+            self._toolkit, self._daemons = boot(cell, self.out_dir, env_only=True)
+        finally:
+            if previous_profile is None:
+                os.environ.pop("ASTRA_LIBERO_RENDER_PROFILE", None)
+            else:
+                os.environ["ASTRA_LIBERO_RENDER_PROFILE"] = previous_profile
         self._rpent = RpentBackend(self._toolkit)
         self.objects: dict[str, SceneObject] = {}
         self.targets: dict[str, _Target] = {}
@@ -164,14 +176,19 @@ class LiberoSimulationBackend:
                 self._grasp_obj_initial = None
 
     def _move_once(self, d: dict):
+        if self.terminated:
+            return {"ok": False, "reason": "episode_terminated", "final_dist_m": 0.0,
+                    "steps_used": 0, "collides": False, "violations": (),
+                    "evidence_tier": "SENSOR_VERIFIED"}
         # Grip state is a deliberate actuator command, NOT the holding heuristic:
         # once closed it stays closed for the whole carry, so a heuristic holding
         # misjudgement can never open the gripper mid-transit and drop the object.
         gripper = 1.0 if self._grip_closed else -1.0
         out = self._rpent.execute_tool("move_to", {
             "xyz": [float(v) for v in d["xyz"]], "gripper": gripper,
-            "step_clip": float(d.get("step_clip", 0.02)), "max_steps": int(d.get("max_steps", 100)),
-            "tol": float(d.get("tol", 0.012)),
+            "step_clip": float(d.get("step_clip", LIBERO_STEP_CLIP)),
+            "max_steps": int(d.get("max_steps", LIBERO_MAX_STEPS)),
+            "tol": float(d.get("tol", LIBERO_TOL_M)),
         })
         payload = getattr(out, "result", out)
         if isinstance(payload, dict) and "log" in payload and isinstance(payload["log"], dict):
@@ -180,28 +197,52 @@ class LiberoSimulationBackend:
                 payload = inner
         self._sync_objects()
         self._verify_holding()
-        dist = float(payload.get("final_dist_m", 0.0)) if isinstance(payload, dict) else 0.0
-        return {"ok": dist < 0.03, "final_dist_m": dist,
-                "steps_used": int(payload.get("steps_used", 0)) if isinstance(payload, dict) else 0,
+        if not isinstance(payload, dict) or "final_dist_m" not in payload:
+            return {"ok": False, "reason": "invalid_motion_result", "final_dist_m": 0.0,
+                    "steps_used": 0, "collides": False, "violations": (),
+                    "evidence_tier": "SENSOR_VERIFIED"}
+        dist = float(payload["final_dist_m"])
+        ok = dist < 0.03
+        return {"ok": ok, "reason": None if ok else "target_not_reached",
+                "final_dist_m": dist, "steps_used": int(payload.get("steps_used", 0)),
+                "target_xyz": [float(v) for v in d["xyz"]],
                 "collides": False, "violations": (), "evidence_tier": "SENSOR_VERIFIED"}
 
     def _move_to(self, d: dict):
-        # Automatic multi-segment RPC motion can exceed the absolute 30 s cell
-        # watchdog. Reject it before any physics step so the model can choose
-        # an explicit nearby waypoint instead of receiving OUTCOME_UNKNOWN.
+        # With live-light rendering, up to two <=0.22 m segments fit comfortably
+        # inside the watchdog. _move_once synchronizes and verifies holding after
+        # every segment; only longer requests need model-selected waypoints.
         target = np.asarray([float(v) for v in d["xyz"]], dtype=float)
         current = self._eef()
         distance = float(np.linalg.norm(target - current))
-        if distance > MAX_CELL_MOVE_M:
-            # Models commonly round coordinates to four decimals; leave 1 cm
-            # margin so the suggested waypoint cannot cross the strict gate.
-            waypoint = current + (target - current) * ((MAX_CELL_MOVE_M - 0.01) / distance)
+        max_auto_distance = 2 * MAX_CELL_MOVE_M
+        if distance > max_auto_distance:
+            waypoint = current + (target - current) * ((max_auto_distance - 0.01) / distance)
             return {"ok": False, "reason": "segment_required",
                     "final_dist_m": distance, "steps_used": 0, "collides": False,
-                    "violations": (), "max_cell_move_m": MAX_CELL_MOVE_M,
+                    "violations": (), "max_cell_move_m": max_auto_distance,
+                    "max_segment_m": MAX_CELL_MOVE_M,
+                    "target_xyz": [float(v) for v in target],
                     "next_waypoint_xyz": [float(v) for v in waypoint],
                     "evidence_tier": "EXACT_KINEMATIC"}
-        return self._move_once(d)
+        segments = 1 if distance <= MAX_CELL_MOVE_M else 2
+        result: dict = {}
+        total_steps = 0
+        for index in range(1, segments + 1):
+            if self.terminated:
+                return {"ok": False, "reason": "episode_terminated",
+                        "final_dist_m": float(np.linalg.norm(target - self._eef())),
+                        "steps_used": total_steps, "target_xyz": [float(v) for v in target],
+                        "evidence_tier": "SENSOR_VERIFIED"}
+            waypoint = current + (target - current) * (index / segments)
+            result = self._move_once({**d, "xyz": [float(v) for v in waypoint]})
+            total_steps += int(result.get("steps_used", 0))
+            if not result.get("ok"):
+                break
+        result["steps_used"] = total_steps
+        result["segments_used"] = segments
+        result["target_xyz"] = [float(v) for v in target]
+        return result
 
     def _set_gripper(self, d: dict):
         cmd = d.get("cmd", "open")
@@ -235,16 +276,31 @@ class LiberoSimulationBackend:
                 "holding": holding, "width_m": width, "evidence_tier": "SENSOR_VERIFIED"}
 
     def _home(self, d: dict):
-        # Use the same bounded segment length as the cell-level move gate.
+        if self.terminated:
+            return {"ok": False, "reason": "episode_terminated", "final_dist_m": 0.0,
+                    "steps_used": 0, "evidence_tier": "SENSOR_VERIFIED"}
+        # Home uses bounded, tunable segments and propagates every failure.
         current = self._eef()
         target = np.asarray(self._home_eef, dtype=float)
         distance = float(np.linalg.norm(target - current))
-        segments = max(1, int(np.ceil(distance / MAX_CELL_MOVE_M)))
+        segments = max(1, int(np.ceil(distance / (MAX_CELL_MOVE_M - 0.01))))
+        total_steps = 0
         for i in range(1, segments + 1):
+            if self.terminated:
+                return {"ok": False, "reason": "episode_terminated",
+                        "final_dist_m": float(np.linalg.norm(self._eef() - target)),
+                        "steps_used": total_steps, "evidence_tier": "SENSOR_VERIFIED"}
             waypoint = current + (target - current) * (i / segments)
-            self._move_to({"xyz": [float(v) for v in waypoint], "max_steps": 150})
+            result = self._move_to({"xyz": [float(v) for v in waypoint]})
+            total_steps += int(result.get("steps_used", 0))
+            if not result.get("ok"):
+                return {"ok": False, "reason": result.get("reason", "target_not_reached"),
+                        "final_dist_m": float(np.linalg.norm(self._eef() - target)),
+                        "steps_used": total_steps, "evidence_tier": "SENSOR_VERIFIED"}
         dist = float(np.linalg.norm(self._eef() - target))
-        return {"ok": dist < 0.06, "final_dist_m": dist, "steps_used": 0,
+        ok = dist < 0.06
+        return {"ok": ok, "reason": None if ok else "target_not_reached",
+                "final_dist_m": dist, "steps_used": total_steps,
                 "evidence_tier": "SENSOR_VERIFIED"}
 
     def _release(self, d: dict):
@@ -256,6 +312,9 @@ class LiberoSimulationBackend:
         return {"ok": True}
 
     def execute_tool(self, name: str, input_dict: dict):
+        if self.terminated and name in {"move_to", "move_pose", "set_gripper", "home", "release"}:
+            return {"ok": False, "reason": "episode_terminated", "steps_used": 0,
+                    "holding": self.holding, "evidence_tier": "SENSOR_VERIFIED"}
         if name == "locate":
             return self._locate(input_dict)
         if name == "move_to":

@@ -85,7 +85,8 @@ def create_backend(task_family: str = "stack_blocks", *, seed: int = 0,
         # task_family may be "libero_object_swap" or "libero_object_swap:task1".
         suite, _, task_part = task_family.partition(":task")
         task_index = int(task_part) if task_part else 1
-        instance = LiberoSimulationBackend(suite=suite, task=task_index, seed=seed, **kwargs)
+        instance = LiberoSimulationBackend(suite=suite, task=task_index, seed=seed,
+                                           record_video=record_video, **kwargs)
     elif kind == "mujoco":
         try:
             backend_cls = _load_mujoco_backend_class()

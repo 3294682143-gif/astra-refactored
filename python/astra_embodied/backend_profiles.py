@@ -49,12 +49,16 @@ LIBERO_FRANKA_PROFILE = BackendCapabilityProfile(
     precheck_mode="franka_workspace",
     table_z=0.0,
     workspace_bounds={"x": [-0.45, 0.45], "y": [-0.45, 0.55], "z": [0.0, 0.45]},
-    recommended_step_max_m=0.25,
+    recommended_step_max_m=0.44,
     terminal_success_closes_homing=True,
     prompt_constraints=(
         "Single Franka arm (always arm='left'; home('both') folds back to the initial pose); "
         "grasp at the object body centre of mass (tall bottles slip at the cap); "
-        "one move_to traversal must stay <= 0.22 m; use explicit intermediate waypoint cells for longer moves; "
+        "one move_to per cell may travel <=0.44 m using at most two automatic <=0.22 m segments; "
+        "a cell may combine locate or set_gripper with that single move_to; "
+        "derive coordinates from current robo.locate(...).center_xyz, never copied initialScene literals; "
+        "for a walled container, release over the located cavity centre at z=center_xyz[2]+0.14..0.16; "
+        "keep the final target fixed across waypoints; never repeat or backtrack A->B->A; "
         "carry high above any rim and release straight down into the cavity.",
     ),
 )

@@ -132,6 +132,13 @@ class StatefulRobotCellSandbox:
                     conn.send(("rpc_result", value))
                 except BaseException as exc:
                     conn.send(("rpc_error", f"{type(exc).__name__}: {exc}"))
+            elif tag == "rpc_read":
+                _, name = message
+                try:
+                    value = self._dispatch_read(name)
+                    conn.send(("rpc_result", value))
+                except BaseException as exc:
+                    conn.send(("rpc_error", f"{type(exc).__name__}: {exc}"))
             elif tag == "display":
                 displays.append(message[1])
             elif tag == "cell_result":
@@ -143,6 +150,14 @@ class StatefulRobotCellSandbox:
             primitive_calls=len(ledger.records) - calls_before,
             env_steps=max(0, steps_after - steps_before), displays=tuple(displays),
         )
+
+    def _dispatch_read(self, name: str):
+        if name not in {"task", "holding"}:
+            raise RuntimeError(f"property {name!r} is not readable from cells")
+        value = getattr(self._robot, name)
+        if callable(value):
+            raise RuntimeError(f"property {name!r} must be a value")
+        return value
 
     def _dispatch(self, name: str, args, kwargs):
         if name.startswith("_"):

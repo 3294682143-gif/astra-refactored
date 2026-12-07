@@ -16,6 +16,7 @@ the same sandbox, and video timing is only frame selection/resampling.
 """
 from __future__ import annotations
 
+import ast
 import json
 import subprocess
 import sys
@@ -114,14 +115,50 @@ def _hud_frame(frame, meta: dict, event_line: str, stamp: str) -> Image.Image:
     return canvas
 
 
+_REPLAY_STATEFUL_CALLS = {"move_to", "move_pose", "set_gripper", "home", "release"}
+
+
+def _has_replay_stateful_call(statement: ast.stmt) -> bool:
+    return any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+               and node.func.attr in _REPLAY_STATEFUL_CALLS
+               for node in ast.walk(statement))
+
+
+def _split_replay_cell(cell: str) -> list[str]:
+    """Split only at repeated stateful statements, preserving statement order."""
+    try:
+        tree = ast.parse(cell)
+    except SyntaxError:
+        return [cell]
+    segments = []
+    current = []
+    split = False
+    for statement in tree.body:
+        if current and _has_replay_stateful_call(statement) and any(
+                _has_replay_stateful_call(item) for item in current):
+            segments.append(ast.unparse(ast.Module(body=current, type_ignores=[])))
+            current = []
+            split = True
+        current.append(statement)
+    if not split:
+        return [cell]
+    if current:
+        segments.append(ast.unparse(ast.Module(body=current, type_ignores=[])))
+    return segments
+
+
 def _replay(record: dict):
     """Replay the model-authored cells on the matching real backend."""
     metrics = record.get("metrics", {})
     backend_kind = metrics.get("backend") or record.get("backend") or "mujoco"
     task_family = metrics.get("task_family") or record.get("task_family")
     seed = int(metrics.get("seed", record.get("seed", 0)))
-    cells = record.get("cell_history") or []
-    if not cells:
+    staged = record.get("replay_cell_history")
+    raw_cells = staged or record.get("cell_history") or []
+    cell_groups = [[cell] for cell in raw_cells] if staged else [
+        _split_replay_cell(cell) for cell in raw_cells
+    ]
+    if not raw_cells:
         raise RuntimeError("record has no cell_history to replay")
 
     from python.astra_embodied.backend import Ledger
@@ -134,15 +171,21 @@ def _replay(record: dict):
     robot = DualArmRobot(backend, ledger=Ledger())
     sandbox = StatefulRobotCellSandbox(robot)
     try:
-        for index, code in enumerate(cells, start=1):
-            # Same session id for every cell: the sandbox worker is reused so
-            # helper definitions persist across the atomic short cells.
-            outcome = sandbox.execute_cell("replay-session", code, timeout_s=30)
-            # A recorded assertion can follow real primitive calls and be
-            # repaired by a later model cell. Replay that history verbatim;
-            # the final physical judge, not outcome.ok, decides acceptance.
-            if outcome.outcome == "OUTCOME_UNKNOWN":
-                raise RuntimeError(f"replay cell {index} reached OUTCOME_UNKNOWN; replay stopped")
+        for cell_index, cell_stages in enumerate(cell_groups, start=1):
+            for stage_index, code in enumerate(cell_stages, start=1):
+                # Same session id for every stage: globals persist in the worker.
+                outcome = sandbox.execute_cell("replay-session", code, timeout_s=30)
+                # A recorded assertion can follow real primitive calls and be
+                # repaired by a later model cell. Replay that history verbatim;
+                # the final physical judge, not outcome.ok, decides acceptance.
+                if outcome.outcome == "OUTCOME_UNKNOWN":
+                    raise RuntimeError(
+                        f"replay cell {cell_index} stage {stage_index} reached OUTCOME_UNKNOWN; replay stopped"
+                    )
+                if getattr(outcome, "exception", None) or getattr(outcome, "refused", None):
+                    # The original cell stopped at this exception. Never execute
+                    # its later replay stages; the next original cell may recover.
+                    break
         if hasattr(backend, "_frames") and backend._frames:
             frames = list(backend._frames)
         else:

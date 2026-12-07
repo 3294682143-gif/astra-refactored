@@ -1,0 +1,57 @@
+{
+  "skill_name": "solve_equation_recorded_rsi",
+  "task_family": "solve_equation",
+  "admitted": true,
+  "skill_sha256": "fe7b5b78b4d5a82757d912f87db44e9bbb98add94160cf9362583c7b696967f4",
+  "audit_flags": [],
+  "zero_collision": true,
+  "replay_cells": [
+    "import math\nimport re\n__astra_rsi_match = re.search('(\\\\d+)\\\\s*\\\\+\\\\s*\\\\?\\\\s*=\\\\s*(\\\\d+)', robo.task)\nif __astra_rsi_match is not None:\n    __astra_rsi_answer = int(__astra_rsi_match.group(2)) - int(__astra_rsi_match.group(1))\nelse:\n    __astra_rsi_match = re.search('(\\\\d+)\\\\s*\\\\*\\\\s*x\\\\s*([+-])\\\\s*(\\\\d+)\\\\s*=\\\\s*(\\\\d+)', robo.task)\n    if __astra_rsi_match is not None:\n        __astra_rsi_a = int(__astra_rsi_match.group(1))\n        __astra_rsi_b = int(__astra_rsi_match.group(3))\n        if __astra_rsi_match.group(2) == '-':\n            __astra_rsi_b = -__astra_rsi_b\n        __astra_rsi_numerator = int(__astra_rsi_match.group(4)) - __astra_rsi_b\n        assert __astra_rsi_numerator % __astra_rsi_a == 0\n        __astra_rsi_answer = __astra_rsi_numerator // __astra_rsi_a\n    else:\n        __astra_rsi_match = re.search('(\\\\d+)\\\\s*\\\\*\\\\s*x\\\\s*\\\\^\\\\s*2\\\\s*([+-])\\\\s*(\\\\d+)\\\\s*\\\\*\\\\s*x\\\\s*=\\\\s*(\\\\d+)', robo.task)\n        if __astra_rsi_match is None:\n            __astra_rsi_answer = -1\n        else:\n            __astra_rsi_a = int(__astra_rsi_match.group(1))\n            __astra_rsi_b = int(__astra_rsi_match.group(3))\n            if __astra_rsi_match.group(2) == '-':\n                __astra_rsi_b = -__astra_rsi_b\n            __astra_rsi_c = -int(__astra_rsi_match.group(4))\n            __astra_rsi_discriminant = __astra_rsi_b * __astra_rsi_b - 4 * __astra_rsi_a * __astra_rsi_c\n            __astra_rsi_root = math.isqrt(__astra_rsi_discriminant)\n            assert __astra_rsi_root * __astra_rsi_root == __astra_rsi_discriminant\n            __astra_rsi_roots = []\n            for __astra_rsi_numerator in (-__astra_rsi_b - __astra_rsi_root, -__astra_rsi_b + __astra_rsi_root):\n                if __astra_rsi_numerator >= 0 and __astra_rsi_numerator % (2 * __astra_rsi_a) == 0:\n                    __astra_rsi_roots.append(__astra_rsi_numerator // (2 * __astra_rsi_a))\n            assert __astra_rsi_roots and all((value == __astra_rsi_roots[0] for value in __astra_rsi_roots))\n            __astra_rsi_answer = __astra_rsi_roots[0]\nassert 0 <= __astra_rsi_answer <= 9\n__astra_rsi_locate_0 = robo.locate(f'digit {__astra_rsi_answer}')\n__astra_rsi_holding = robo.holding\nif not any(__astra_rsi_holding.values()):\n    __astra_rsi_arm = 'left' if __astra_rsi_locate_0.center_xyz[0] < 0.0 else 'right'\n    __astra_rsi_yaw = -90.0 if __astra_rsi_arm == 'left' else 0.0\nassert __astra_rsi_locate_0.found and (not __astra_rsi_locate_0.ambiguous)\n__astra_rsi_center_0 = list(__astra_rsi_locate_0.center_xyz)\n__astra_rsi_arm = 'left' if __astra_rsi_center_0[0] < 0.0 else 'right'\n__astra_rsi_yaw = -90.0 if __astra_rsi_arm == 'left' else 0.0\ng = robo.set_gripper(__astra_rsi_arm, 'open')\nassert g is not None\nr = robo.move_to([__astra_rsi_center_0[0] + 1.2207359098006729e-05, __astra_rsi_center_0[1] + -3.3581800904521064e-05, __astra_rsi_center_0[2] + 0.1200075072322716], arm=__astra_rsi_arm, pitch=45, path='direct', yaw=__astra_rsi_yaw)\nassert r.ok, 'approach failed'\nr2 = robo.move_to([__astra_rsi_center_0[0] + 1.2207359098006729e-05, __astra_rsi_center_0[1] + -3.3581800904521064e-05, __astra_rsi_center_0[2] + 0.020007507232271626], arm=__astra_rsi_arm, pitch=45, path='direct', yaw=__astra_rsi_yaw)\nassert r2.ok, 'descend failed'\ng2 = robo.set_gripper(__astra_rsi_arm, 'close')\nassert g2.holding is not None, 'grasp failed'\nr3 = robo.move_to([__astra_rsi_center_0[0] + 1.2207359098006729e-05, __astra_rsi_center_0[1] + -3.3581800904521064e-05, __astra_rsi_center_0[2] + 0.1200075072322716], arm=__astra_rsi_arm, pitch=45, path='direct', yaw=__astra_rsi_yaw)\nassert r3.ok, 'lift failed'",
+    "__astra_rsi_yaw = 0.0\nr = robo.move_to([0.05, 0.0, 0.905], arm=__astra_rsi_arm, pitch=45, path='direct', yaw=__astra_rsi_yaw)\nassert r.ok, 'transit failed'\nr2 = robo.move_to([0.05, 0.0, 0.815], arm=__astra_rsi_arm, pitch=45, path='direct', yaw=__astra_rsi_yaw)\nassert r2.ok, 'hover failed'\ng = robo.set_gripper(__astra_rsi_arm, 'open')\nassert g is not None\nr3 = robo.move_to([0.05, 0.0, 0.905], arm=__astra_rsi_arm, pitch=45, path='direct', yaw=__astra_rsi_yaw)\nassert r3.ok, 'retreat failed'",
+    "r = robo.home('both')\nassert r.ok, 'home failed'"
+  ],
+  "provenance": "live_maas_llm",
+  "backend_tier": "tier2_mujoco",
+  "seed_regression": {
+    "pass": 3,
+    "total": 3,
+    "details": [
+      {
+        "seed": 101,
+        "solved": true,
+        "collided": false,
+        "exception": null,
+        "primitive_calls": 12,
+        "last_tool": "home",
+        "holding": {
+          "left": null,
+          "right": null
+        }
+      },
+      {
+        "seed": 202,
+        "solved": true,
+        "collided": false,
+        "exception": null,
+        "primitive_calls": 12,
+        "last_tool": "home",
+        "holding": {
+          "left": null,
+          "right": null
+        }
+      },
+      {
+        "seed": 303,
+        "solved": true,
+        "collided": false,
+        "exception": null,
+        "primitive_calls": 12,
+        "last_tool": "home",
+        "holding": {
+          "left": null,
+          "right": null
+        }
+      }
+    ]
+  }
+}

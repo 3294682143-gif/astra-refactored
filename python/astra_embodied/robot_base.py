@@ -186,6 +186,11 @@ class RobotBase:
         return str(getattr(self._current_state(), "task", ""))
 
     @property
+    def holding(self) -> dict[str, str | None]:
+        """Latest backend-verified held object per arm; read-only."""
+        return dict(getattr(self._backend, "holding", {}))
+
+    @property
     def done(self) -> bool:
         """True once the environment's success predicate has fired (sticky)."""
         return self._reported_success()
@@ -341,7 +346,7 @@ class DualArmRobot(RobotBase):
     STATEFUL_TOOLS: ClassVar[frozenset[str]] = frozenset({"move_to", "set_gripper", "home"})
     SUMMARY_KEYS: ClassVar[tuple[str, ...]] = RobotBase.SUMMARY_KEYS + (
         "holding", "width_m", "opening", "collides", "ok", "reachable", "reason",
-        "next_waypoint_xyz",
+        "target_xyz", "next_waypoint_xyz",
     )
     CAMERAS: ClassVar[tuple[str, ...]] = ("cam_head", "cam_left_wrist", "cam_right_wrist")
     IMAGE_ARTIFACTS: ClassVar[dict[tuple[str, str], str]] = {

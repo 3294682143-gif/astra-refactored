@@ -4,8 +4,8 @@
   "engine": "ts",
   "schemaVersion": "1.4-unified-math-assets",
   "source": {
-    "commit": "789623efcf47520902b7c5acd28517a0b85698d2",
-    "tree": "0263db4d3eda618c14f67ab7363ec8360c06e738"
+    "commit": "9922d20989add6ef513fd0a8e4dd29d2702854aa",
+    "tree": "31d78c24763e8f2d976ff92e38b8503f6e96913d"
   },
   "js": [
     {
@@ -82,7 +82,7 @@
   "bundle": {
     "bundle": {
       "path": "release/stdio-runtime.bundle.mjs",
-      "sha256": "3eaadf42daa20e34c6e773cf4bc8f16a4086a0a8d76d79e1aec1cdcc2fc7671e"
+      "sha256": "90f440483cdb8965671d7ff2dae704582619bb365ab1b5bc50754bae1573c308"
     },
     "bundleSchema": {
       "path": "release/schema/agent-host-v14.schema.json",

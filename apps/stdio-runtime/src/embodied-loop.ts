@@ -395,11 +395,11 @@ export async function runEmbodiedAgentLoop(
     ? "This is a SINGLE Franka arm: always use arm='left'; home('both') folds to the initial pose."
     : "Dual-arm ARX-X5: assign arm='left'|'right' per motion; home('both').";
   const postLocateConstraint = singleFranka
-    ? "After a successful locate-only cell, the next cell must contain exactly one move_to to a high waypoint above the observed center_xyz; do not add a gripper call or a second motion."
+    ? "After a successful locate, use its current center_xyz immediately: one cell may combine locate with at most one move_to and, for descend/close, one set_gripper. Never copy initialScene coordinates as literals."
     : "After a successful locate, the next DISTINCT cell must open the gripper and move_to the observed center_xyz; never repeat a locate-only cell.";
   const physicalCellContract = singleFranka
-    ? "LIBERO CELL TIMING CONTRACT: each cell contains AT MOST ONE state-changing robo call: one move_to OR one set_gripper OR one home. locate() must be in a separate read-only cell; never combine it with motion or gripper actions. Each move_to current-to-target distance must be <=0.22 m; use explicit intermediate waypoint cells and never rely on automatic multi-segment traversal. Use separate high-approach, descend, close, vertical-lift, lateral-carry, hover, open and vertical-retreat cells, checking each result. Do not combine release with home. If open reports terminal success/solved, verify/finish without another motion because the environment is locked. Keep code <900 UTF-8 bytes; the 30s watchdog is absolute."
-    : "HIGH-SAFE CELL CONTRACT: every physical cell must end at a high safe pose (z>=table_z+0.12) or home. Grasp cell: above(z+0.12) -> locate -> grasp(c) -> close -> require g.holding is not None -> vertical_lift(z+0.12). Carry/release cell: over(tz+0.12) -> hover(tz+0.03) -> open -> vertical_retreat(tz+0.12). Only after that safe high retreat may the next cell call robo.home(\"both\"). Each cell is <900 UTF-8 bytes and <12s; every ARX-X5 move_to explicitly uses pitch=45, path=\"direct\".";
+    ? "LIBERO CELL TIMING CONTRACT: each cell contains AT MOST ONE move_to, with current-to-target distance <=0.44 m; the backend executes at most two <=0.22 m segments and verifies holding after each. A cell may combine locate or set_gripper with that move_to. Typical stages: locate+high approach -> descend+close -> vertical lift+locate container -> carry to the fixed release target -> open. Close is allowed only immediately after move_to(c) reaches c=list(loc.center_xyz) itself, with c[2] equal to the currently located body-centre height; never close at a high-approach, lift, carry or container waypoint. Only distances >0.44 m need an explicit intermediate waypoint. Use current locate center_xyz offsets rather than copied initialScene literals. Do not combine release with home. If open reports terminal success/solved, verify/finish without another motion because the environment is locked. Keep code <900 UTF-8 bytes; the 30s watchdog is absolute."
+    : "HIGH-SAFE CELL CONTRACT: every physical cell must end at a high safe pose (z>=table_z+0.12) or home. Grasp cell: above(z+0.12) -> locate -> grasp(c) -> close -> require g.holding is not None -> vertical_lift(z+0.12). Carry/release cell: over(tz+0.12) -> hover(tz+0.03) -> open -> vertical_retreat(tz+0.12). Only after that safe high retreat may the next cell call robo.home(\"both\"). Each cell is <900 UTF-8 bytes and <12s; every ARX-X5 move_to explicitly uses pitch=45, path=\"direct\". Never copy initialScene target coordinates as literals; locate the current target in the same physical cell and derive offsets from center_xyz.";
   const routeAdvice = EmbodiedDomainPlugin.routeKnowledgeAndTools(contract, [], []);
   const selfCert = EmbodiedDomainPlugin.extractSelfCertificate(null);
   if (selfCert.accepted) throw new Error("self certificate cannot close physical obligations");
@@ -522,12 +522,67 @@ export async function runEmbodiedAgentLoop(
 
   const planSteps = orderedPlanSteps(planText);
   let planStepIndex = 0;
+  let pendingMoveTarget: number[] | null = null;
+  let pendingMoveAttempts = 0;
+  const acceptedMoveTargets: number[][] = [];
+  const asVec3 = (value: any): number[] | null => Array.isArray(value) && value.length === 3
+    && value.every((item) => typeof item === "number" && Number.isFinite(item)) ? [...value] : null;
+  const vecDistance = (a: number[], b: number[]) => Math.sqrt(
+    a.reduce((total, value, index) => total + (value - b[index]!) ** 2, 0));
+  const sameVec = (a: number[], b: number[], tolerance = 0.005) => vecDistance(a, b) <= tolerance;
+  const clearPendingMove = () => {
+    pendingMoveTarget = null;
+    pendingMoveAttempts = 0;
+  };
+  const updateMotionProgress = (observation: any) => {
+    const operations = Array.isArray(observation?.operations) ? observation.operations : [];
+    for (const op of operations) {
+      const summary = op?.summary ?? {};
+      if ((op?.tool === "set_gripper" || op?.tool === "home") && summary.ok !== false) {
+        clearPendingMove();
+        acceptedMoveTargets.length = 0;
+        continue;
+      }
+      if (op?.tool !== "move_to") continue;
+      const target = asVec3(summary.target_xyz);
+      if (target === null) continue;
+      if (summary.reason === "segment_required") {
+        if (pendingMoveTarget === null) pendingMoveTarget = target;
+        pendingMoveAttempts += 1;
+        continue;
+      }
+      if (summary.ok === true) {
+        acceptedMoveTargets.push(target);
+        if (acceptedMoveTargets.length > 6) acceptedMoveTargets.shift();
+        if (pendingMoveTarget !== null) pendingMoveAttempts += 1;
+        if (pendingMoveTarget !== null && sameVec(target, pendingMoveTarget)) clearPendingMove();
+      }
+    }
+  };
+  const motionProgressFeedback = () => {
+    const messages: string[] = [];
+    if (pendingMoveTarget !== null) {
+      messages.push(`Pending motion target: ${JSON.stringify(pendingMoveTarget)}; attempts=${pendingMoveAttempts}. Continue toward this same destination from current TCP. Do not change its height or return to earlier waypoints; after each intermediate waypoint, request this same target again so the backend can supply a fresh next_waypoint_xyz.`);
+    }
+    const count = acceptedMoveTargets.length;
+    const repeated = count >= 2 && sameVec(acceptedMoveTargets[count - 1]!, acceptedMoveTargets[count - 2]!);
+    const backtracked = count >= 3 && sameVec(acceptedMoveTargets[count - 1]!, acceptedMoveTargets[count - 3]!)
+      && vecDistance(acceptedMoveTargets[count - 2]!, acceptedMoveTargets[count - 1]!) > 0.03;
+    if (repeated || backtracked) {
+      messages.push("WAYPOINT_OSCILLATION: the latest accepted moves repeat or backtrack. Stop reversing; keep the pending semantic destination fixed, use current TCP plus next_waypoint_xyz for one forward step, then release/verify at that destination instead of restarting.");
+    }
+    return messages.join(" ");
+  };
+  const placementRoutine = singleFranka
+    ? "For a walled basket/container, release over the located cavity centre at z=center_xyz[2]+0.14..0.16; keep that exact final target fixed across intermediate waypoints and never descend through the rim."
+    : "Real-physics routine: open the gripper before approaching; approach via a waypoint 10 cm above the target; for placement hover 3 cm above the target then open to release; after release retreat vertically 10 cm before any lateral motion. Use pitch=45 for grasp/place/transit.";
   const executorPrompt = (observations: unknown[], lastVerify: unknown) =>
     `Task: ${problem}\n${layoutContract}\nObligations: ${EMBODIED_OBLIGATION.join(",")}\n` +
     `Budget: cells ${cells}/${budget.maxCells}, prechecks ${prechecks}/${budget.maxPrechecks}\n` +
     (planSteps.length > 0
       ? `Current ordered plan step ${Math.min(planStepIndex + 1, planSteps.length)}/${planSteps.length}: ${planSteps[planStepIndex] ?? "ALL_DISPATCHED; use real verification before finish"}\n`
       : "") +
+    `Motion progress feedback: ${motionProgressFeedback() || "none"}\n` +
     `Successful math results: ${JSON.stringify(Array.from(mathAssetCache.values(), (value: any) => value?.answer ?? value?.result ?? value))}\n` +
     `Passed prechecks: ${JSON.stringify(clearedPrechecks)}\n` +
     `Anti-spin read-only repeat: ${readOnlyRepeatStreak >= 2 && cells === 0}; if true, output ` +
@@ -562,11 +617,8 @@ export async function runEmbodiedAgentLoop(
     `If two consecutive verify calls still return open obligations, issue a repair cell or precheck ` +
     `that changes a physical variable instead of repeating verify. ` +
     `After every move_to, check result.ok and result.final_dist_m; if motion failed, change path or ` +
-    `pose instead of repeating it. ` +
-    `Real-physics routine: open the gripper before approaching; approach via a waypoint 10 cm above ` +
-    `the target; for placement hover 3 cm above the target then open to release; after release ` +
-    `retreat vertically 10 cm before any lateral motion. Use pitch=45 for grasp/place/transit. ` +
-    `Use pitch=45 for grasp/place/transit. Repair attempts must carry repair:{witness, changedVariables[]}. ` +
+    `pose instead of repeating it. ${placementRoutine} ` +
+    `Repair attempts must carry repair:{witness, changedVariables[]}. ` +
     `Cell API: robo.locate(text) returns LocateResult; require found=true and ambiguous=false, ` +
     `then use list(loc.center_xyz) and loc.grasp_yaw. Do not guess xyz/position/pos fields or dict methods. ` +
     `robo.move_to([x,y,z], arm=arm, pitch=45, path="direct"); ` +
@@ -864,6 +916,7 @@ export async function runEmbodiedAgentLoop(
         releaseObserved = true;
       }
       const operations = Array.isArray(observation?.operations) ? observation.operations : [];
+      updateMotionProgress(observation);
       const operationFailed = operations.some((op: any) =>
         op?.ok === false || op?.outcome === "OUTCOME_UNKNOWN"
         || op?.summary?.ok === false || op?.summary?.collides === true
