@@ -1,348 +1,239 @@
-# 天轭（Zygos）——基于书生大模型的双核可信数学智能体系统
+# 天轭·智果具身（Zygos-Embodied on AgentArts）
 
-**🏆 官方测试：96 分**
+**第十一届华为 ICT 大赛中国创新赛 · 赛题 2《基于华为云 AgentArts 智能体开发平台的 Agent 设计和应用》参赛作品（分支：`feat/embodied-agentarts-v1`）**
 
-**目标契约驱动 · 证据受控 · 有界调度 · 可逆修复的可核查数学推理运行时**
+**Python 外层彻底解耦与安全裁决 · TypeScript 唯一共享治理核跨领域复用 · PyRUA-Lean 代码化原子执行 · 华为云 AgentArts 全栈闭环**
 
-> **赛题**：第十五届“挑战杯”中国青年科技创新“揭榜挂帅”擂台赛 · **XH-202627《基于 Intern-S1 的数学智能体设计与推理创新》**（上海人工智能实验室）  
-> **代码基线**：核心 TS 引擎基线为最终提交版 **v15 · `7d4dfb5`**（分支 `fix/closure-source-trust`）；当前 **`feat/web-demo-v15`** 分支在保持 `7d4dfb5` TS 引擎零改动的前提下，集成最新 React 19 Web 驾驶舱、批量评测工作台与一键启动能力。  
-> **模型接口**：对齐赛题 `Intern-S1` 公共 `client.chat` 契约，兼容书生 S2 正式版（`intern-s2`，支持书生·浦语与书生·端砚端点）。  
-> **红线声明**：协议与 Web 层均硬锁 **`candidate_verified=false`**、**`strictAcceptance=NOT_PERFORMED`**——系统交付的是经受控算子与审查门禁筛选的**机器候选解**，不等于形式化证明。
+> **开源团队**：湖北工业大学 · 天轭（Zygos）团队（传承 `origin/main` 96 分数学推理底座，**原 5,281 行数学主循环与 JSON-RPC v1.4 协议零改动**）
+> **官方统一入口**：[`user_agent.py`](user_agent.py) 暴露 `ReasoningAgent(client=..., engine="ts", domain="embodied", backend="mujoco|libero|cpu").solve(problem, metadata)`
+> **诚实性红线声明**：
+> - **数学域**：严格锁定 `candidate_verified=false`、`strictAcceptance=NOT_PERFORMED`，仅交付经受控算子与审查门禁筛选的机器候选解；
+> - **具身域**：绝不采信 VLM/大模型自评或启发式抓持猜想；**仅当真物理裁判 `embodied_verify_scene` 闭合全部必选物理义务后才判定 `SOLVED (PERFORMED)`**，任意未闭合或超时/断连 `OUTCOME_UNKNOWN` 一律锁存重放并诚实交付 `WITHHELD`。
 
-[痛点与破题](#一痛点剖析与破题思路) · [系统架构](#二双核异构可信系统架构) · [三大创新](#三三大核心创新机制) · [Web 驾驶舱](#四web-实时观测驾驶舱) · [快速开始](#五快速开始与运行方式) · [目录与文档](#六仓库目录导览与文档索引)
+[痛点与破题](#一痛点剖析与破题思路) · [双核架构与红线](#二四层双核系统架构与-5-agent-协同工作流) · [AgentArts 全链路实现](#三华为云-agentarts-全链路技术实现) · [四场景实证与视频](#四四大真双核活体物理场景实证与-15s-演示视频) · [量化指标](#五可量化最终效果指标与评测口径) · [快速开始](#六快速开始与复现指南) · [文档与致谢](#七目录导览文档索引与开源合规声明)
 
 ---
 
 ## 一、痛点剖析与破题思路
 
-通用大模型与常规提示词智能体在求解高阶数学题（覆盖抽象代数、拓扑、微分方程、数理统计、离散数学等 18 个子领域）时，核心困境是**“过程看似流畅、一查就出错”**。根本原因在于**基础模型单次生成不可全信，且不能让模型既当“运动员（做推导）”又当“裁判员（管预算、身份与放行）”**。
+面向工业柔性精密装配、智能实验室器皿转运与数理-物理复合操作等高安全阈值场景，大模型具身智能体普遍存在“推理成本失控、物理越界漏项、平台工具割裂”三大落地难题。我们将自研 **天轭（Zygos）双核可信治理引擎**、北大 **PyRUA-Lean 代码化具身执行范式** 与 **华为云 AgentArts 企业级平台能力** 深度融合：
 
-| 核心痛点 | 传统单核智能体典型失效 | 天轭（Zygos）破题机制 |
+| 核心痛点 | 传统方案典型失效 | 天轭·智果具身破题机制 |
 | :--- | :--- | :--- |
-| **规划与求解脱节** | 单轮直写易漏定义域、量词约束与多问子项；仅靠表面关键词匹配工具，无法识别底层数学结构。 | **创新一 · 先立合同再动工**：M1 目标契约与义务 DAG → R0 三方独立会审 → **8 维数学结构签名三层路由**。 |
-| **长程失控与修订牵连** | 前序引理算错后，后续步骤沿用旧错或全盘推翻导致 Token 爆炸，缺乏产物版本与局部失效隔离。 | **创新三 · 链式哈希状态底座**：64KB 最小依赖闭包投影 + 产物版本化 + **`STALE` 下游闭包局部精确失效** + G7 断点续推。 |
-| **结果不可靠与校验错位** | 常规多数投票遇同义异形写法即散票，遇高频陷阱则“错解占多数”；缺乏精确算子反制，甚至拿抽样冒充证明。 | **创新二/三 · 5+2+1 共识 + 统一资产 + 双锁门禁**：跨语言规范键计票 + **2 路独立锚定审计推翻错票** + 26×96 精确算子 + **证书保护锁与单调修复门禁**。 |
+| **时延与 Token 爆炸** | 一步一调大模型 Tool-Calling，每步回传多视角大图，长程任务预算迅速耗尽、上下文溢出。 | **PyRUA-Lean 原子 Python Cell + 按需视觉**：模型生成原子级受控 Python 代码在沙箱内组合 `robo` 原语执行，仅异常/歧义时按需 `show()` 回图；思考模式精确可控，单轮推理压至 **0.7–1.7s**。 |
+| **幻觉误报与安全漏项** | 纯 VLA/VLM 在半空松夹、撞桌或漏掉最终复位（`home`）时口头宣称“已完成”；重试易引发二次撞击。 | **TS 共享治理核 + 四级物理证据 + 六条工程红线**：M1 编译 7 项物理义务 DAG → R0 三方独立安全会审 → `childDefects` 单调修复真拦截 → 超时即锁存 `OUTCOME_UNKNOWN` 严禁重放。 |
+| **领域与平台割裂** | 数学推演与具身控制各自维护重复状态机；缺乏企业级 RAG、统一网关、托管与可复用自演化。 | **双核同源复用 + AgentArts 闭环 + AST 参数化 RSI**：TS 核心原语跨领域复用，Python 外层双 SSOT（`math-assets.json` + `embodied-assets.json`）热插拔；成功轨迹经 3 个未见种子零碰撞回归蒸馏，复用阶段达 **0 LLM 调用 / 0 Token / 2.975s**。 |
 
 ---
 
-## 二、双核异构可信系统架构
+## 二、四层双核系统架构与 5-Agent 协同工作流
 
-### 2.1 “运动员—裁判员”跨进程物理隔离
+### 2.1 “Py 外层彻底解耦、TS 内核跨领域复用”全景架构
 
-Zygos 将推理编排与安全控制物理拆分为两个独立进程，通过 **JSON-RPC v1.4 over stdio** 协作：
-- **上层求解核（TypeScript 状态机，“运动员”）**：位于 [apps/stdio-runtime](apps/stdio-runtime) 与 [packages](packages)，纯状态机运行，无网络 I/O、无密钥权限、无时钟篡改权，专注 M1–M5 推理编排、结构路由与闭合检查。
-- **下层控制核（Python 受信 Host，“裁判员”）**：位于 [python/astra_bridge](python/astra_bridge)，经 [user_agent.py](user_agent.py) 暴露唯一入口 `ReasoningAgent(client=...).solve(problem, metadata)`，独占 `client.chat` 通道，掌管预算账本、Schema 校验、受控算子执行与终态裁决。
+本分支遵循 `origin/main` 经受百题验证的四层“运动员—裁判员”物理隔离设计，在 `packages/*` 抽取/参数化了域无关的 `AgentSession`、`CoreEffectGate`、`CoreR0PanelSession`、`CoreMonotonicRepairGate` 四大共享内核原语，使具身领域经 `EmbodiedDomainPlugin` 与 [`embodied-loop.ts`](apps/stdio-runtime/src/embodied-loop.ts) 跑在同一颗 TS 治理核上，并经 `embodied.math_asset` 在同一控制面调用原数学精确算子：
 
-> 独立架构图详见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+![天轭·智果具身四层双核架构与 5-Agent 协同全景图](docs/embodied/assets/dual_kernel_embodied_arch.png)
+
+### 2.2 AgentArts Studio 5-Agent 协同与双核交互流
 
 ```mermaid
-flowchart TD
-    subgraph ENTRY["入口层"]
-        API["官方唯一入口<br/>user_agent.ReasoningAgent.solve"]
-        WEB["Web 实时观测驾驶舱<br/>React 19 + Starlette BFF · SSE · 回放"]
+flowchart LR
+    U["统一入口 / Web 驾驶舱<br/>ReasoningAgent(engine='ts', domain='embodied')"] --> M1
+
+    subgraph STUDIO["AgentArts Studio 5-Agent 闭环编排（TS 共享治理核 ↔ Python Host）"]
+        direction LR
+        M1["① M1 契约规划官<br/>编译 7 项义务 DAG<br/>(注入 OBS RAG + 画像)"]
+        RSI0{"规划前检索<br/>同 Tier RSI 技能"}
+        R0["② R0 安全会审团<br/>GROUNDING / KINEMATIC /<br/>SKILL_COVERAGE 独立裁决"]
+        CELL["③ M2 原子执行官<br/>kinematic_precheck +<br/>独立进程沙箱 Cell / math_asset"]
+        R5["④ 审计与单调修复官<br/>verify_scene 物理裁判 +<br/>childDefects 新灾拦截"]
+        DIST["⑤ RSI 技能蒸馏官<br/>AST 坐标/算式泛化 +<br/>3 未见种子零碰撞认证"]
     end
 
-    subgraph HOST["下层控制核：Python 受信 Host · python/astra_bridge"]
-        direction TB
-        AH["agent_host.py<br/>单根预算账本 · 调用准入 · 崩溃恢复 R1–R4"]
-        AC["agent_context.py<br/>8 字段身份强制重绑 · candidate_packet 防伪"]
-        AHIS["agent_history.py<br/>交付侧锚定投影 project_artifacts<br/>本地回执重建产物链 · targetHash 重算"]
-        AM["math_assets_runtime.py<br/>统一受控工具入口 use_math_asset"]
-        LV["lean4_verifier.py<br/>5 类可判定义务 · 离线符号降级"]
-    end
-
-    subgraph TSM["上层求解核：TS 状态机 · apps/stdio-runtime + packages"]
-        direction TB
-        LOOP["agent-loop.ts 主循环<br/>R0 会审 → WORK 推导 → 5+2+1 盲解共识<br/>→ 确定性闭合 → R2 质询 → REPAIR → R4 → M5"]
-        SEM["agent-semantics.ts<br/>三层路由：措辞规则 → 候选方法 → 8 维结构签名"]
-        CLO["agent-answer-closure.ts<br/>18 类闭合缺陷固定序 + 6 类 CAS 契约"]
-        P4["p4-session.ts / p4-repair.ts<br/>形式化证书保护锁 + 单调修复门禁"]
-        M1["M1 math-contract"]
-        M2["M2 math-gateway"]
-        M3["M3 math-workunit"]
-        M4["M4 math-review"]
-        M5["M5 math-audit"]
-        LOOP --> M1 --> M2 --> M3 --> M4 --> M5
-        LOOP --- SEM
-        LOOP --- CLO
-        M4 --- P4
-    end
-
-    subgraph ASSETS["统一数学资产层 · SSOT"]
-        JSON["math-assets.json<br/>26 资产 × 96 目录行为 · SHA-256 冻结"]
-        GEN["build_math_assets.py<br/>TS / Python 双端视图确定性生成"]
-        OPS["generalized_math_operators.py<br/>14 个高阶通用算子 + 受控数学内核"]
-        JSON --> GEN --> OPS
-    end
-
-    subgraph BASE["横切状态底座 · packages/runtime-core"]
-        LOG["Append-only 链式哈希日志<br/>64KB 最小依赖投影 · Byte-identical 重放"]
-        BUD["单根预算只紧不松<br/>STALE 局部失效 · G7 断点续推"]
-    end
-
-    ENTRY --> HOST
-    HOST <-->|"JSON-RPC v1.4 over stdio<br/>8 个身份字段由 Host 权威覆写"| TSM
-    LOOP -->|"action: math_asset"| AM
-    AM --> OPS
-    OPS -->|"精确观测回执 · 四级证据标签"| LOOP
-    CLO --> LV
-    AC --- AHIS
-    TSM --> LOG
-    HOST --> BUD
-    M5 -->|"candidate (candidate_verified=false)<br/>或 WITHHELD + 未关闭义务"| ENTRY
+    M1 --> RSI0
+    RSI0 -->|"命中已认证技能（0 LLM）"| R5
+    RSI0 -->|"未命中：进入现场规划"| R0
+    R0 -->|"ISSUES（有界修订）"| M1
+    R0 -->|"VERDICT: PASS"| CELL
+    CELL -->|"SENSOR_VERIFIED / EXACT"| R5
+    R5 -->|"openObligations != []<br/>带 witness+变量变更"| CELL
+    R5 -->|"全部义务闭合 → SOLVED"| DIST
+    R5 -->|"未闭合 / OUTCOME_UNKNOWN"| WITHHELD["诚实交付 WITHHELD + 清单"]
+    DIST -.->|"冻结技能卡回灌 OBS RAG"| M1
 ```
 
-主求解执行链：
+### 2.3 六条不可妥协的工程红线（R-1 ～ R-6）
 
-```text
-原始题 → M1 目标契约(义务/DAG) → R0 三角色会审 → WORK 长程推导(64KB 依赖投影)
-  → 5+2+1 独立盲解共识 → 确定性闭合 + 6 类声明式 CAS 契约 → R2 缺陷质询
-  → REPAIR 有界修复(双锁门禁) → R4 复核 → M5 projectProtectedFinal
-  → candidate (candidate_verified=false) 或 WITHHELD + 未关闭义务清单
-```
-
-### 2.2 M1–M5 模块化分工与跨进程防伪机制
-
-| 模块 | 源码包 | 核心职责与关键机制 |
-| :---: | :--- | :--- |
-| **M1** | [packages/math-contract](packages/math-contract) | **目标契约编译**：抽取求解目标、定义域、量词与多问子项，构建义务依赖 DAG，支持受控重修 `reviseGoals`（`contractVersion: 1\|2`）。 |
-| **M2** | [packages/math-gateway](packages/math-gateway) | **调用准入控制**：校验上下文 Schema 版本、根预算余额、4096 Unicode 码点上限与请求签名。 |
-| **M3** | [packages/math-workunit](packages/math-workunit) | **工作单元执行**：管理 `p2a-work-v1` 推导产物包、版本号、依赖引用与 `STALE` 传播。 |
-| **M4** | [packages/math-review](packages/math-review) | **过程评审管理**：编排 R0/R2/R4 审阅流程，由 [p4-session.ts](packages/math-review/src/p4-session.ts) 维护**形式化证书保护锁**。 |
-| **M5** | [packages/math-audit](packages/math-audit) | **终态审计裁决**：由 [p4-repair.ts](packages/math-audit/src/p4-repair.ts) 执行**单调修复门禁**与 `projectProtectedFinal`，核验多选/多问义务全覆盖。 |
-
-**两项关键跨进程防伪设计**：
-1. **8 字段权威身份重绑**（[agent_context.py](python/astra_bridge/agent_context.py)）：跨 JSON-RPC 传输的 `sessionId`、`problemHash`、`contractVersion`、`taskId`、`goalId`、`scopeId`、`routeId`、`sourceRequestId` 均忽略模型自称值，由 Python Host 按本地派发台账强制覆写，阻断身份伪造与跨任务串扰。
-2. **交付侧锚定投影**（[agent_history.py](python/astra_bridge/agent_history.py)，`project_artifacts(anchor_source_id)`，Commit `0b6497e` → `3320212`）：Host 以 TS 状态机终态明确声明的 `anchor_source_id` 为唯一交付锚点，放弃独立加冕 front-runner，但**仍基于 Host 本地保存的原始回执逐行重建产物并重算 `candidate_packet` 与 `targetHash`**。既保持 100% 防伪校验，又将百题长跑中的双侧协议分歧率降至 **0%**。
-
-### 2.3 五条硬不变量与单根有界预算
-
-所有模型调用、工具效应、方法卡加载与审修共享**单一根预算账本**（不可通过派生子任务刷新配额，预算只紧不松），由跨端测试锁死五条硬不变量：
-1. **统一记录**：模型上下文始终是 Append-only 链式哈希日志的确定性投影；
-2. **异常拒绝（Fail-Closed）**：字段越界、哈希失配或未登记工具调用在准入阶段即拦截；
-3. **预算受限**：请求一经派发立即扣减配额（R3），重启恢复绝不增发配额；
-4. **未知终态责任**：超时或断连记为 `OUTCOME_UNKNOWN`，绝不自动重放未知副作用请求；超长输出（`>4096` 码点）优雅截断而非崩溃；
-5. **边界清晰**：防 PID 复用（R1）、归档先落盘后提交（R2）、`dispatchState` 严格区分系统故障与模型未解（R4），且 `candidate_verified` 恒为 `false`。
+| 红线 | 规则名称 | 核心工程约束 | 源码级强制落点 |
+| :---: | :--- | :--- | :--- |
+| **R-1** | **跨进程物理隔离** | TS 状态机无网络 I/O、无密钥、无仿真器直连权；Python Host 对称守门（`HostDomainPolicy`），独占模型调用、单根预算与 8 字段权威重绑。 | [`apps/stdio-runtime`](apps/stdio-runtime) ↔ [`agent_host.py`](python/astra_bridge/agent_host.py) |
+| **R-2** | **禁宿主机裸执行代码** | 模型 Cell 先过 `RobotCellExecutionGate` AST 静态审计（拦截禁用模块/内省逃逸/越界路径），再在独立子进程 Worker 经受限 `RoboRpcProxy` 执行（30s 硬看门狗）。 | [`cell_gate.py`](python/astra_embodied/cell_gate.py)、[`cell_sandbox.py`](python/astra_embodied/cell_sandbox.py) |
+| **R-3** | **禁有状态缓存与重放** | 只读预检/观察可内容寻址缓存；`python_cell` / `verify_scene` / `try_rsi_reuse` 永不缓存，且 `OUTCOME_UNKNOWN` 在 MCP / TS / Host 三层永久锁存禁止重放。 | [`core-effect-gate.ts`](packages/math-gateway/src/core-effect-gate.ts)、[`mcp_server.py`](python/astra_embodied/mcp_server.py) |
+| **R-4** | **四级物理证据不越级** | 回执强制携带 `EXACT_KINEMATIC` / `SENSOR_VERIFIED` / `VISUAL_ESTIMATE` / `VLA_HEURISTIC`；VLA 启发式或模型自评恒不可关闭硬物理义务。 | [`backend.py`](python/astra_embodied/backend.py)、[`embodied-plugin.ts`](apps/stdio-runtime/src/plugins/embodied-plugin.ts) |
+| **R-5** | **单调修复与诚实交付** | 修复必须绑定物理失败见证与变量变更，并校验 `childDefects` 防引入新碰撞；未闭合任何必选义务时一律交付 `WITHHELD`。 | [`core-repair-gate.ts`](packages/math-audit/src/core-repair-gate.ts)、[`embodied-loop.ts`](apps/stdio-runtime/src/embodied-loop.ts) |
+| **R-6** | **双仿真协同与可演进** | 统一 `BackendCapabilityProfile` declarative 声明双臂 ARX-X5 MuJoCo 与单臂 LIBERO Franka 边界，同步提供云端轻量化 Runtime 与免 Key 回放能力。 | [`backend_profiles.py`](python/astra_embodied/backend_profiles.py)、[`backend_factory.py`](python/astra_embodied/backend_factory.py) |
 
 ---
 
-## 三、三大核心创新机制
+## 三、华为云 AgentArts 全链路技术实现
 
-### 3.1 创新一：契约驱动的任务拆解、三层路由与有界排程
-
-- **M1 目标契约与义务 DAG**：先解析题面四要素（目标、定义域、量词、子问），将子目标编译为必须闭合的 `obligationId` 清单及任务 DAG；M5 终审若发现叶子义务未闭合即拒绝草率交付。
-- **R0 三方独立会审**：由 `MEANING`（题意与边界）、`METHOD`（定理与定义域适用性）、`TASK_TOOL`（任务粒度与算子入参）三个独立角色分别给出判定与题面原文依据：任一角色缺失/不合规则为 `UNKNOWN`；任一角色报出缺陷则记为 `ISSUES` 并触发至多 1 次 `reviseGoals`（升版至 `v2`）；三方均确认无误（`NO_ISSUE`）方放行进入 `WORK`。
-- **8 维数学结构签名三层路由**（[agent-semantics.ts](apps/stdio-runtime/src/agent-semantics.ts)）：
-  1. **第一层（显式措辞规则 `semanticToolRoute`）**：针对明确算子指征直接锁定目标资产与参数模板，未命中诚实返回 `null`；
-  2. **第二层（受限候选方法卡 `semanticMethodRoute`）**：融合工具增益打分，严格截断保留 **≤ 3 个候选方法**，避免注意力稀释；
-  3. **第三层（8 维数学结构签名兜底 `extractMathStructuralSignature`）**：按底层结构本质泛化挂载资产：
-
-  | 维度 | 结构签名字段 | 识别的底层数学结构 | 典型挂载资产 / 算子 |
-  | :---: | :--- | :--- | :--- |
-  | 1 | `hasPermutationCycles` | 对称群 $S_n$、不相交轮换、共轭字 | `math.algebraic-structures:permutation_word_eval` |
-  | 2 | `hasLaurentOrParametricMatrixDet` | Laurent 多项式矩阵、纽结 Alexander 多项式、Fitting 理想 | `math.linear-algebra:maximal_minors` / `laurent_fitting_gcd` |
-  | 3 | `hasRecurrenceOrMarkovStationary` | 线性递推、特征方程、马氏链平稳分布 / 调和函数 | `characteristic_general_solution` / 线性系统求解 |
-  | 4 | `hasStatisticalInference` | MLE、Fisher 信息、分位数、置信区间、OLS/ANOVA | `sampling_distribution_quantiles` / `mle_fisher_score` |
-  | 5 | `hasTopologyOrManifoldAxioms` | 分离公理 $T_{0\text{–}4}$、紧致连通、单纯复形同调 / 基本群 | `finite_topology_axioms` / `simplicial_homology` |
-  | 6 | `hasDifferentialOperatorOrODE` | 圆周/平面拉普拉斯算子、联络形式、常微分方程 | `circle_laplacian` / `planar_laplacian` |
-  | 7 | `hasNumberTheoryCongruence` | 模同余方程、二次丢番图方程、原根、二次剩余 | `quadratic_diophantine` / `symbolic_diophantine` |
-  | 8 | `hasFormalProofOrCounterexample` | 多命题真值判定、有界反例搜索、布尔重言式 / SAT | `lean4_obligation` / `bounded_counterexample_search` |
-
-- **DAG 动态排程与 G2 停滞让渡**：主循环 [agent-loop.ts](apps/stdio-runtime/src/agent-loop.ts) 每轮从就绪队列（前置均 `ACTIVE`）按根预算余额派发任务；单一路线连续停滞时触发 G2 停滞让渡切换备用路线。
-
-### 3.2 创新二：5+2+1 多智能体盲解共识与单一事实源统一数学资产
-
-#### 1) 5+2+1 去相关盲解与锚定纠偏
-
-拒绝同提示词重复采样，采用物理隔离的 **5 独立盲解 + 2 锚定审计 + 1 证书自检**：
-- **5 路正交视角盲解（Lens Rotation）**：正向推导、逆向回代、换路重构、隐含假设查漏、边界特例退化检验，彼此不暴露同伴候选答案。
-- **跨语言多问与真值规范化答案键**（Commit `7d4dfb5`，[agent-answer-key.ts](apps/stdio-runtime/src/agent-answer-key.ts) & [answer_semantics.py](python/astra_bridge/answer_semantics.py)）：统一剥离 `1)` / `(1)` / `①` 及中英文标点差异，将 `True/False`、`对/错`、`正确/错误`、`是/否`、`成立/不成立`、`√/×`、无序选项串、集合与等价代数式归一为唯一规范键后计票。
-- **2 路独立锚定审计 + 绝不合成答案铁律**：若两路审计经逐行核验一致指向非多数票候选，可推翻错误多数票；切换胜出答案时，**严禁把 A 通道的推导过程与 B 通道的数字拼凑**，必须从候选池中**整条锚定**原胜出推导产物包（`WorkPacket`），并附加 `CERT1` 完备性自检。
-
-#### 2) 单一事实源统一数学资产（26 资产 × 96 行为）与四级证据标签
-
-- **SSOT 与双端生成**：[mathagent/resources/math-assets.json](mathagent/resources/math-assets.json) 收敛了 **26 项数学资产 × 96 项目录行为**（其中 22 项含可执行算子，4 项基础指导域：`math.proof` / `math.recurrence` / `math.topology` / `math.statistics`；82 项历史行为 E2E 门禁全部通过）。经 [scripts/build_math_assets.py](scripts/build_math_assets.py) 确定性生成 TS/Python 强类型视图，并由 [scripts/check_math_assets_frozen.py](scripts/check_math_assets_frozen.py) 做 SHA-256 冻结校验。协议层统一为 `{"action": "math_asset", "assetId": ..., "target": ..., "input": {...}}`，由 Host 唯一入口 `use_math_asset` 执行并复用收据。
-- **14 个高阶通用精确算子**（[generalized_math_operators.py](mathagent/core/generalized_math_operators.py)）：涵盖置换字与规范轮换、Laurent 矩阵 Fitting 理想子式 GCD、Berlekamp–Massey、常系数递推通解、压缩映射不动点、有限拓扑 $T_{0\text{–}4}$ 公理、单纯复形 Euler/同调、覆盖空间基本群交换化、MLE/Fisher 得分、抽样分布分位数、OLS/ANOVA 恒等式、Lean 4 义务核验、有界反例搜索与布尔 SAT/重言式判定；[symbolic_algebra.py](math_families/families/symbolic_algebra.py) 并为次数 ≤ 6 的单不可约有理多项式提供基于 `Poly.galois_group().order()` 的分裂域次数快速精确计算路径。
-- **四级证据分流**：每次算子回执强制标记 `EXACT_FOR_INPUT` / `EXHAUSTIVE` / `SAMPLE` / `HEURISTIC`。**`SAMPLE` 与 `HEURISTIC` 永不升级为全称证明**。
-- **6 类声明式 CAS 闭合契约**（[agent-answer-closure.ts](apps/stdio-runtime/src/agent-answer-closure.ts) `evaluateDeclarativeClosureContract`）：
-
-  | 契约 ID | 核验不变量 | 冲突处理 |
-  | :--- | :--- | :--- |
-  | `compare.algebraic-equivalence.v2` | 候选式与精确算子结果的符号及高精度等价性 | 抛出 `EXACT_VALUE_MISMATCH`，重开闭合修正 |
-  | `compare.polynomial-up-to-unit.v2` | 单变量/Laurent 多项式模单位因子 $\pm t^k$ 的规范型一致性 | 拦截真因子替代或首项反号 |
-  | `compare.solution-space-basis.v2` | 解空间维数与齐次/常数基是否完整 | 拦截漏掉常数基或仅写特解 |
-  | `compare.permutation-canonical-cycle.v1` | 置换求值结果经规范轮换分解后的一致性 | 抛出 `GROUP_STRUCTURE_MISMATCH` |
-  | `compare.measure-normalization.v2` | 概率密度/分布律的非负性与全支撑归一性 | 抛出 `NORMALIZATION` 缺陷 |
-  | `compare.option-proposition-truth.v2` / `verify.lean4-obligation.v1` | 多选/判断选项与机器反例（`REFUTED`）或形式化判定（`PROVED`）的一致性 | 抛出 `OPTION_VERDICT_CONTRADICTION`，剔除已证伪选项 |
-
-### 3.3 创新三：18 类缺陷校验、双锁可逆修复与链式哈希底座
-
-- **18 类结构化闭合缺陷逐条扫描**：覆盖代数与结构（次数守恒、分裂域次数、群结构、GF(2) 秩/零化度、线性系统解态）、分析与方程（实根数、解集完备性、恒等式残差、插值残差）、概率统计（测度归一、OLS、覆盖时间）及选项/精确值矛盾，每条缺陷强制附带溯源凭证（`OBSERVATION` / `CERTIFICATE` / `TEXT`）。
-- **两道防退化硬锁**：
-  1. **形式化证书保护锁**（[p4-session.ts](packages/math-review/src/p4-session.ts)）：已获 `EXACT_FOR_INPUT` / `EXHAUSTIVE` 算子回执或 Lean 4 / 符号判定器（`PROVED`）锁定的结论，禁止被无机器可验证反例的纯文本质疑推翻。
-  2. **单调修复门禁**（[p4-repair.ts](packages/math-audit/src/p4-repair.ts)）：有界修复生成的新候选必须覆盖触发修复的全部反例、且缺陷数严格递减（$\text{Defects}(C_{\text{new}}) < \text{Defects}(C_{\text{parent}})$）方能晋升为 `REVISED_CANDIDATE`；否则判为 `REVISE_REJECTED` 无损回退父候选，若父候选亦不达交付门槛则由 M5 裁决 `WITHHELD`（记为 `unsolved`）。
-- **Lean 4 五类可判定义务**（[python/astra_bridge/lean4_verifier.py](python/astra_bridge/lean4_verifier.py) / [mathagent/core/lean4_verifier.py](mathagent/core/lean4_verifier.py)）：支持 `finite_decidable`、`integer_linear_omega`、`algebraic_ring_identity`、`linear_inequality`、`counterexample_eval`；离线缺失 `lean` 时自动走精确符号判定并诚实标记 `SYMBOLIC_DECIDER_FALLBACK`。
-- **链式哈希日志、64KB 投影与 `STALE` 局部精确失效**（[packages/runtime-core](packages/runtime-core)）：只增日志支持无模型逐字节重放；调用上下文严格截取 64KB 最小活跃依赖闭包；中间节点重做时版本号 `+1`，历史字节完整保留，仅沿 DAG 有向边将传递下游标记为 `STALE`，无关分支保持 `ACTIVE`。
+1. **ModelArts MaaS 双模型调度与真实账本**：通过 [`huawei_maas_client.py`](mathagent/huawei_maas_client.py) 接入华为盘古 **`openpangu-2.1-pro`**（主力规划）与 **`deepseek-v4.1-flash-1017`**（轻量对照），按模型协议精准发送 `chat_template_kwargs`（`thinking=False` / `enable_thinking=False`）关闭冗余隐藏思考，单轮延时降至 `0.7–1.7s`；持续读取流式响应至 `[DONE]` 消费尾帧 `usage`，杜绝估算 Token 虚报。
+2. **AgentArts MCP Gateway（`streamableHttp`）7 项冻结工具**：以 [`embodied-assets.json`](python/astra_embodied/resources/embodied-assets.json) 为唯一事实源（SSOT + SHA-256 摘要锁），确定性生成 TS/Python 双端清单（[`build_embodied_assets.py`](scripts/build_embodied_assets.py)），暴露无状态 JSON-RPC 工具：
+   - `embodied_observe`（步内缓存 · `SENSOR_VERIFIED`）
+   - `embodied_kinematic_precheck`（内容寻址缓存 · ARX-X5 6-DOF IK / Franka 工作区包络 · `EXACT_KINEMATIC`）
+   - `embodied_python_cell`（禁缓存 · 隔离进程沙箱 + 真实 `tcp` / `holding` / `operations[]` 传感器回执）
+   - `embodied_verify_scene`（禁缓存 · 7 项物理义务权威裁决）
+   - `embodied_distill_skill`（禁缓存 · AST 审计 + 3 种子零碰撞回归）
+   - `embodied_try_rsi_reuse`（禁缓存 · 规划前同 Tier 认证技能隔离复用）
+   - `zygos_math_asset`（确定性只读 · 与数学域共享 `solve_linear` / `is_prime` / `parity` 精确算子）
+3. **企业级 OBS RAG 知识库与 RSI 回灌**：[`rag_corpus_builder.py`](python/astra_agentarts/rag_corpus_builder.py) 将机器人运动学可达边界、夹爪开合度-物宽标定、遮挡处理与安全规程按**“适用条件 / 标准操作规程 / 典型误用负例 / 验证边界”**四段式切片并附 6 维标签，导入华为云 OBS 后开启混合检索 + Re-rank。详细手册见 [`docs/embodied/RAG_CORPUS_GUIDE.md`](docs/embodied/RAG_CORPUS_GUIDE.md)。
+4. **AgentArts Studio 与高代码托管**：支持可视化 5-Agent 编排及 `AgentArtsRuntimeApp`（`/invocations`、`deploy/Dockerfile.*` 含 Node 20 运行时），配合 [`apps/web-demo`](apps/web-demo) 与 Starlette BFF（[`python/astra_web`](python/astra_web)）提供直观过程可观测驾驶舱。
 
 ---
 
-## 四、Web 实时观测驾驶舱
+## 四、四大真双核活体物理场景实证与 15s 演示视频
 
-项目内置基于 **React 19 + Vite + KaTeX + Starlette BFF** 的全链路观测与评测驾驶舱（[apps/web-demo](apps/web-demo) + [python/astra_web](python/astra_web)）：
+以下 **4 大代表性场景** 全部在 Linux 服务器（MuJoCo `3.17.0` + PyRUA-Lean × RPent/LIBERO-PRO `3.3.0` + OSMesa）经真实 `ReasoningAgent(engine="ts", domain="embodied")` 主路径实跑得出 **`SOLVED (PERFORMED)`**，无一例固定脚本冒充大模型，且均已通过无模型重放二次验证物理裁判 `solved=true`，导出 **15.0s（300 帧 / 20 fps · H.264）** 双版本高清视频：
 
-- **实时工作台（`/solve`、`/runs/:id`）**：
-  - **三大核心创新总览与子机理动图**：实时联动当次运行的契约 DAG、R0 审阅、5+2+1 票型、算子取证与审修计数；
-  - **四阶段宏观拓扑画布**（[MacroFlowCanvas.tsx](apps/web-demo/src/features/workspace/components/MacroFlowCanvas.tsx)）：由 [workspace_projector.py](python/astra_web/workspace_projector.py) 投影实时/历史事件，修复回流自动绘制紫色 `repair_loop` 边；
-  - **算子证据抽屉与红线交付卡片**：点击节点即可审计算子入参、精确返回值、四级证据标签与哈希回执；交付卡片恒定标注 `candidate_verified=false` 并列出未闭合义务。
-- **批量评测与样本明细总表（`/batch`）**：
-  - 挂载本地研究日志（`GET /api/runs`）与 `eval200` 实测单题日志（`GET /api/ablation/runs`），支持按配置、题组、人工复核判分与关键词筛选，并可钻取任意单题详情与 `L2` 时间轴回放；
-  - 内置 **JSONL 题目集导入**（`POST /api/problem-sets/import`，支持 `catalog` 入库浏览/`去求解` 跳转、`enqueue` 受控入队与 `replays` 历史归档导入）。
-- **时间胶囊回放与故障恢复（`/runs/:id/replay`）**：支持倍速播放与游标穿梭；支持 SSE `Last-Event-ID` 断线重连与 G7 Checkpoint 断点恢复。
-- **只写不回显（Write-Only）凭据保护**（[solver_config.py](python/astra_web/solver_config.py)）：仅白名单接入书生·浦语（`https://chat.intern-ai.org.cn/api/v1/chat/completions`）与书生·端砚（`https://discovery-api.intern-ai.org.cn/v1/chat/completions`），API Key 仅写入仓库外配置文件，前端与接口只返回 12 位 SHA-256 指纹；未配置时诚实返回 `SOLVER_NOT_CONFIGURED`。
+### 场景 1：ARX-X5 双臂 MuJoCo · `solve_equation` 数理具身混合求解（Seed=0）
+- **核心看点**：大模型在同一 TS 控制面内先调 `embodied.math_asset`（`solve_linear`）精确解出 `7 + ? = 12 → digit 5`，再经 R0 会审与 6 段原子 Python Cell 完成高空安全抓放与双臂归位（含 1 次真实空抓自恢复）。
+- **实测结果**：DeepSeek-V4.1-Flash · `23` 次调用 · `88,879` 真实 Tokens · `6` Cell · `68.145s` · **`SOLVED (PERFORMED)`**。
+- **实证附件**：[分屏治理 HUD 版 15s MP4](var/astra/embodied_live/deepseek_target_grounded_s0/mujoco_solve_equation_s0_hud_demo.mp4) ｜ [纯净 1024×1024 版 15s MP4](var/astra/embodied_live/deepseek_target_grounded_s0/mujoco_solve_equation_s0_raw_1024.mp4) ｜ [完整轨迹 JSON](var/astra/embodied_live/deepseek_target_grounded_s0/dual_mujoco_solve_equation_s0.json)
+
+![场景 1 实证展板](docs/embodied/assets/scene1_showcase.png)
 
 ---
 
-## 五、快速开始与运行方式
+### 场景 2：PyRUA-Lean × LIBERO 单臂 Franka · `libero_object_swap:task1` 精准入篮（Seed=0）
+- **核心看点**：彻底取代早期受控脚本，由 **华为盘古 `openpangu-2.1-pro`** 经 `R0` 有界修订（`1` 轮）后现场驱动 9 个原子 Cell，在轻量活体渲染（`256×256`，单段 `3.3–6.2s` 严守 30s 看门狗）下完成 `<=0.44m` 自动双段接近、质心抓取、高出篮沿（`z+0.16m`）释放入篮，并经 `1024×1024` 原生高清重放物理裁判验证。
+- **实测结果**：`openpangu-2.1-pro` · `21` 次调用 · `74,084` Tokens · `9` Cell · `183.025s` · **`SOLVED (PERFORMED)`**。
+- **实证附件**：[分屏治理 HUD 版 15s MP4](var/astra/embodied_live/pangu_libero_auto2_v2_s0/libero_libero_object_swap_task1_s0_hud_demo.mp4) ｜ [纯净 1024×1024 版 15s MP4](var/astra/embodied_live/pangu_libero_auto2_v2_s0/libero_libero_object_swap_task1_s0_raw_1024.mp4) ｜ [完整轨迹 JSON](var/astra/embodied_live/pangu_libero_auto2_v2_s0/dual_libero_libero_object_swap_task1_s0.json)
 
-### 5.1 环境要求
+![场景 2 实证展板](docs/embodied/assets/scene2_showcase.png)
 
-| 依赖 | 要求 | 说明 |
-| :--- | :--- | :--- |
-| **Python** | `>= 3.10` | 核心依赖见 [requirements.txt](requirements.txt)，Web 服务见 [requirements-web.txt](requirements-web.txt) |
-| **Node.js** | 开发锁定 `24.7.0`（支持 24.x） | 运行 TypeScript AgentLoop 必需 |
-| **pnpm / TypeScript** | pnpm `11.7.0`、TS `6.0.3` | 修改/构建 TS 引擎与前端时必需 |
-| **Lean 4**（可选） | `lean` 可执行文件 | 缺失时自动走精确符号降级，不影响主流程 |
+---
 
-### 5.2 获取源码与安装依赖
+### 场景 3：LIBERO 单臂 Franka · `libero_goal:task6` 跨套件一把过入碗（Seed=0）
+- **核心看点**：先经 0-Token 离线物理探针筛选真实可达的 `libero_goal:task6`（将奶油芝士放入碗中），随后盘古模型 **首次正式活体即一把通过**，仅用 5 个 Cell 闭合全部必选义务，证明 `BackendCapabilityProfile` 与共享 TS 治理核具备跨套件通用性（非单任务特调）。
+- **实测结果**：`openpangu-2.1-pro` · `20` 次调用 · `62,352` Tokens · `5` Cell · `159.806s` · **`SOLVED (PERFORMED)`**。
+- **实证附件**：[分屏治理 HUD 版 15s MP4](var/astra/embodied_live/pangu_libero_goal_task6_v1_s0/libero_libero_goal_task6_s0_hud_demo.mp4) ｜ [纯净 1024×1024 版 15s MP4](var/astra/embodied_live/pangu_libero_goal_task6_v1_s0/libero_libero_goal_task6_s0_raw_1024.mp4) ｜ [完整轨迹 JSON](var/astra/embodied_live/pangu_libero_goal_task6_v1_s0/dual_libero_libero_goal_task6_s0.json)
 
-```bash
-# 拉取当前完整 Web 演示 + v15 后端核心分支（如需纯 v15 评测基线，可改为 --branch fix/closure-source-trust）
-git clone --branch feat/web-demo-v15 https://github.com/3294682143-gif/astra-refactored.git
-cd astra-refactored
+![场景 3 实证展板](docs/embodied/assets/scene3_showcase.png)
 
-python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# Linux / macOS:      source .venv/bin/activate
-python -m pip install -r requirements.txt -r requirements-web.txt
+---
 
-# 校验发布清单（期望输出 VERIFY_OK）
-python scripts/build_release_manifest.py --verify release/BUILD_MANIFEST.json
-```
+### 场景 4：ARX-X5 双臂 MuJoCo · AST 参数化 RSI 零 LLM 极速复用（未见 Seed=42）
+- **核心看点**：将场景 1 真实活体轨迹经 [`rsi_distiller.py`](python/astra_embodied/rsi_distiller.py) 做通用 AST 参数化（静态坐标还原为动态 `robo.locate()` 偏移、方程答案改为运行时解析 `robo.task` 算式），通过 Tier-2 MuJoCo **3 个未见随机种子（`101/202/303`）3/3 零碰撞严格认证** 后生成冻结技能 [`solve_equation_recorded_rsi.py`](python/astra_embodied/rsi_skills/solve_equation_recorded_rsi.py)。在全新布局 **`seed=42`（目标变为 `digit 4`）** 上直接命中复用：**零大模型调用、零 Token** 秒级闭合！
+- **实测结果**：`0` 次模型调用（降 `100%`） · `0` Tokens（降 `100%`） · **`2.975s`**（较场景 1 提速 **`22.9×`**） · 目标 `digit 4` 放置偏差 **`3.71 mm`** · **`SOLVED (PERFORMED)`**。
+- **实证附件**：[分屏治理 HUD 版 15s MP4](var/astra/embodied_live/scene4_rsi_seed42/mujoco_solve_equation_s42_hud_demo.mp4) ｜ [纯净 1024×1024 版 15s MP4](var/astra/embodied_live/scene4_rsi_seed42/mujoco_solve_equation_s42_raw_1024.mp4) ｜ [完整轨迹 JSON](var/astra/embodied_live/scene4_rsi_seed42/dual_mujoco_solve_equation_s42.json)
 
-如需从源码编译 TS 运行时或构建前端静态产物：
+![场景 4 实证展板](docs/embodied/assets/scene4_showcase.png)
 
-```bash
-pnpm install --offline --frozen-lockfile --ignore-scripts
-node node_modules/typescript/bin/tsc -b
-pnpm --dir apps/web-demo build
-```
+---
 
-### 5.3 启动 Web 驾驶舱
+## 五、可量化最终效果指标与评测口径
 
-**方式 A：一键启动脚本**
-- Windows：双击 一键启动.py / 一键启动.py / 一键启动.py（无黑窗启动模式 A 免 Key 演示），或运行 一键启动.py / [一键启动.py](一键启动.py) 在「模式 A 免 Key 演示」与「模式 B 真实大模型求解」间切换；
-- Linux / macOS：执行 `一键启动.py`。
+> 以下所有数据均严格区分 **大模型真物理活体 / 受控策略配对消融 / 离线自动化门禁**，双模型、双仿真分表披露，绝不混报。
 
-**方式 B：直接启动正式 BFF 服务（含静态前端托管）**
+### 5.1 四大场景真双核活体实测总表（Tier-2 刚体物理）
 
-```bash
-python -m uvicorn python.astra_web.app:app --host 127.0.0.1 --port 8018
-```
+| 场景 / 物理后端 | 驱动模型 / 技能 | 状态 | 逻辑调用 | 真实 Tokens | Cell 数 / 耗时 | 核心证据与关键结论 |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| 场景 1：ARX-X5 MuJoCo `solve_equation` (`s=0`) | `deepseek-v4.1-flash-1017` | **SOLVED** | 23 | 88,879 | 6 Cell / 68.145s | 数理精确算子 + 双臂抓放同核闭环 |
+| 场景 2：LIBERO Franka `object_swap:task1` (`s=0`) | `openpangu-2.1-pro` | **SOLVED** | 21 | 74,084 | 9 Cell / 183.025s | R0 修订 1 轮，自动双段 + 高出篮沿释放 |
+| 场景 3：LIBERO Franka `libero_goal:task6` (`s=0`) | `openpangu-2.1-pro` | **SOLVED** | 20 | 62,352 | 5 Cell / 159.806s | 跨套件首次正式活体一把通过 |
+| 场景 4：ARX-X5 MuJoCo RSI 复用 (`Seed=42`) | 冻结技能（0 LLM） | **SOLVED** | **0（-100%）** | **0（-100%）** | 1 复用 / **2.975s** | 3/3 零碰撞认证·误差 **3.71 mm**·提速 **22.9×** |
 
-打开 `http://127.0.0.1:8018/solve` 即可进入工作台；在 `/settings` 页面配置书生端点与 API Key 后即可发起真实 `engine="ts"` 求解，或访问 `/batch` 浏览实测样本明细与导入自定义 JSONL 题目集。
+### 5.2 同种子严格配对消融对比（Tier-1 CPU 受控策略基准，`pairing.valid=true`）
 
-### 5.4 官方编程接口（Python）
+产物见 [`embodied_summary.json`](python/astra_web/ablation_data/embodied_summary.json)（3 任务 × 6 配置）：
+
+| 配置名称 | 成功率 | 平均规划调用 | 平均视觉回传帧 | 漏复位故障 | 核心结论 |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `Baseline-ToolCalling` | 0/3 (`WITHHELD`) | 25.0 | 24.0 | 0 | 一步一调 + 全图回传导致预算耗尽 |
+| `Ablation-NoDAG` | 3/3* | 8.0 | 0.0 | **3/3 漏复位** | 缺少 M1 义务 DAG 约束导致遗漏归位安全项 |
+| `Zygos-Embodied-Full` | **3/3 (`SOLVED`)** | **9.0（降 64%）** | **0.0（按需）** | **0/3 零漏项** | 代码化 Cell + 义务 DAG 兼顾效率与安全零漏项 |
+| `Zygos-RSI-Distilled` | **3/3 (`SOLVED`)** | **3.0（2/3 零调用）** | **0.0** | **0/3 零漏项** | 已认证技能直接跳过规划器毫秒级复用 |
+
+### 5.3 工程质量与自动化测试门禁（Commit `76a0570` 实测）
+
+- **TypeScript 控制面与共享内核**：**658 / 658** 全绿；**5,281 行数学主循环与 v1.4 schema 0 改动**；
+- **Python 具身与双核联合测试**：**104 / 104** 全绿（含 Host↔Node v1.5 集成、SSOT 冻结、画像分流、AST 参数化 RSI、视频重放）；
+- **RPent LIBERO 单元回归**：**12 / 12** 全绿；**发布清单校验**（`BUILD_MANIFEST.json`）：`VERIFY_OK`；
+- **黄金基准套件**（[`golden_summary.json`](python/astra_web/golden_benchmark/golden_summary.json)）：Tier-1 CPU **18 / 18 SOLVED**；Tier-2 MuJoCo **11 / 18 SOLVED**（诚实记录刚体动力学与运动学可达边界，不隐瞒失败）。
+
+---
+
+## 六、快速开始与复现指南
+
+### 6.1 统一双核入口调用示例
 
 ```python
-import os
-from user_agent import ReasoningAgent
+import user_agent
+from mathagent.huawei_maas_client import create_maas_client_from_env
 
-# 推荐使用与最新源码同步的 dist 入口
-os.environ["ASTRA_STDIO_RUNTIME"] = "dev"
-
-# client.chat(messages=..., temperature=0.2, max_tokens=8192) 同步返回 OpenAI 兼容结构
-agent = ReasoningAgent(
+client = create_maas_client_from_env()  # 读取环境变量 MODEL_API_KEY / MODEL_NAME / MODEL_URL
+agent = user_agent.ReasoningAgent(
     client=client,
     engine="ts",
-    # 满能力评估 Profile（可选；不传则使用 AgentRuntime 保守默认预算）
-    max_model_calls=200,
-    max_work_units=64,
-    max_effects=2,
-    max_reviews=2,
-    max_method_loads=2,
-    max_repairs=3,
-    max_consensus=8,
-    max_r0=1,
-    problem_seconds=1200,
+    domain="embodied",
+    backend="mujoco",          # 支持热插拔切换: "mujoco" | "libero" | "cpu"
+    task_family="solve_equation",
+    seed=0,
+    max_cells=16,
+    problem_seconds=600,
 )
-result = agent.solve(problem, metadata={})
-# 返回字段包含: status ("candidate"|"unsolved"), final_response, stopReason,
-# candidate_verified (恒为 False), strictAcceptance ("NOT_PERFORMED"), metrics, trace
+result = agent.solve("Solve the equation and place the answer digit block in the slot.")
+print(result["runStatus"], result["metrics"])
 ```
 
-> **预算配置说明**：
-> - 直接实例化 `ReasoningAgent(client=client)` 默认走保守预览预算（`max_model_calls=8, max_consensus=0, max_r0=0`）；
-> - Web 后端默认预算定义在 [python/astra_web/config.py](python/astra_web/config.py)（`max_model_calls=32, max_work_units=4, max_consensus=1, max_r0=1, problem_seconds=600`），前端请求可按需显式传入满能力参数；
-> - `ASTRA_DEBUG_TRACEBACK=1` 与 `ASTRA_DEBUG_GUARD=1` 可按需开启脱敏异常栈与 Host 守卫诊断日志。
-
-### 5.5 离线验证与测试门禁
+### 6.2 构建、门禁检验、实跑与 Web 驾驶舱启动
 
 ```bash
-python -m pip install -r requirements-dev.txt
-
-# 1) 清单与数学资产双端同步校验
+# 1. 构建 TypeScript 控制面并校验具身 SSOT 资产与发布清单
+npx pnpm@10.18.0 install --frozen-lockfile
+node node_modules/typescript/bin/tsc -b
+python scripts/check_embodied_assets_frozen.py
 python scripts/build_release_manifest.py --verify release/BUILD_MANIFEST.json
-python scripts/sync_web_release_manifest.py --check
-python scripts/build_math_assets.py --check
-python scripts/check_math_assets_frozen.py
 
-# 2) TypeScript 与前端领域单元测试
-node --test packages/protocol/dist/tests/*.test.js apps/stdio-runtime/dist/tests/*.test.js
-node --test --experimental-strip-types apps/web-demo/src/domain/__tests__/*.test.ts
+# 2. 运行离线门禁测试（TS 全量 + Python 具身/协议/发布）
+npm run test:ts
+python -m pytest -q tests/embodied tests/bridge/test_maas_agent_client.py tests/release
 
-# 3) Python 后端、消融与资产 E2E 测试
-python -m pytest -q tests/test_ablation_summary.py tests/test_web_bff.py tests/test_web_solver_runtime.py
-python -m pytest -q tests/e2e/test_ts_math_assets_82_e2e.py tests/e2e/test_v6_targeted_regression_e2e.py
+# 3. 启动双核活体实跑并合成 15s 双版本视频（需配置临时 MODEL_* 环境变量，切勿硬编码密钥）
+python scripts/run_dual_kernel_live.py --backend mujoco --task-family solve_equation --seed 0 --verify-rsi-reuse --export-video
+
+# 4. 启动本地 Web 驾驶舱（免 Key 回放 + 消融看板 + 1024×1024 帧视口）
+python -m uvicorn python.astra_web.app:app --port 8000
 ```
 
-*(离线测试使用模拟模型响应 + 真实 Host / Node / 数学算子，仅用于证明工程正确性，不代表真实模型数学准确率。)*
-
 ---
 
-## 六、仓库目录导览与文档索引
+## 七、目录导览、文档索引与开源合规声明
 
-### 核心目录导览
+### 7.1 核心目录与专项文档
 
-| 路径 | 职责 |
+| 模块 / 文档 | 说明 |
 | :--- | :--- |
-| [user_agent.py](user_agent.py) | 官方唯一求解入口 `ReasoningAgent.solve()`（默认 `engine="ts"`） |
-| [python/astra_bridge](python/astra_bridge) | Python 受信 Host：协议校验、8 字段重绑、锚定投影、预算、工具执行与崩溃恢复 |
-| [apps/stdio-runtime](apps/stdio-runtime) | TS AgentLoop 主循环、三层结构路由、跨语言规范键、18 类闭合与 CAS 契约 |
-| [packages](packages) | `protocol` / `math-contract` (M1) / `math-gateway` (M2) / `math-workunit` (M3) / `math-review` (M4) / `math-audit` (M5) / `runtime-core` / `web-contract` |
-| [mathagent](mathagent) | 统一数学资产单一事实源 [math-assets.json](mathagent/resources/math-assets.json)（26×96）、14 个高阶通用算子、Lean 4 验证器与官方客户端 |
-| [math_families](math_families) | 受控数学族实现（含 Galois 群分裂域快速计算等） |
-| [python/astra_web](python/astra_web) | Starlette BFF、工作台事件投影、实测单题日志挂载、`ablation_data` 快照与 JSONL 题集导入 |
-| [apps/web-demo](apps/web-demo) | React 19 + Vite + KaTeX 实时观测驾驶舱、三大创新动图、回放与批量评测界面 |
-| [scripts](scripts) | 清单校验、资产双端生成、Bundle 打包与演示服务脚本 |
+| [`apps/stdio-runtime/src/`](apps/stdio-runtime/src) & [`packages/`](packages) | 共享 TS 治理核（`AgentSession` / `CoreEffectGate` / `CoreR0PanelSession` / `CoreMonotonicRepairGate`）、具身循环与协议 |
+| [`python/astra_bridge/`](python/astra_bridge) | Python 受信控制核 `AgentHost`、`HostDomainPolicy`、`EmbodiedHostBridge`、`AgentClient` |
+| [`python/astra_embodied/`](python/astra_embodied) | 三后端仿真适配（CPU / ARX-X5 MuJoCo / LIBERO）、7 项 SSOT 资产、隔离沙箱与 AST 参数化 RSI 蒸馏器 |
+| [`python/astra_agentarts/`](python/astra_agentarts) & [`python/astra_web/`](python/astra_web) | AgentArts Studio/RAG/Runtime 集成、配对消融器与 Starlette BFF（配合 [`apps/web-demo`](apps/web-demo)） |
+| [`docs/embodied/ARCHITECTURE_EMBODIED.md`](docs/embodied/ARCHITECTURE_EMBODIED.md) | 具身双核架构详细设计说明书 |
+| [`docs/embodied/INTERFACE_CONTRACT_V15.md`](docs/embodied/INTERFACE_CONTRACT_V15.md) | JSON-RPC v1.5 具身扩展协议契约 |
+| [`docs/embodied/MCP_TOOLS_SPEC.md`](docs/embodied/MCP_TOOLS_SPEC.md) | 7 项具身/数理 MCP 工具接口、缓存策略与闭集错误码 |
+| [`docs/embodied/RAG_CORPUS_GUIDE.md`](docs/embodied/RAG_CORPUS_GUIDE.md) | OBS 四段式防误用知识库切片与混合检索指南 |
+| [`docs/embodied/COMMUNITY_POST_DRAFT.md`](docs/embodied/COMMUNITY_POST_DRAFT.md) | 华为云开发者社区作品分享帖文稿 |
+| [`docs/embodied/BASELINE_PROVENANCE.md`](docs/embodied/BASELINE_PROVENANCE.md) & [`ARCHITECTURE.md`](ARCHITECTURE.md) | 原数学主线演进溯源与双核整体架构文档 |
 
-### 技术文档索引
+### 7.2 第三方开源致谢与合规声明
 
-| 阅读目的 | 文档链接 |
-| :--- | :--- |
-| 系统全链路架构图 | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| 交接与演进总账 | [HANDOFF.md](HANDOFF.md) |
-| 贡献与诚实性红线规范 | [AGENTS.md](AGENTS.md) |
-| 本地安装与使用文档 | [INSTALL.md](INSTALL.md)、[使用文档.md](使用文档.md) |
-| 统一数学资产设计 | [docs/MATH_ASSETS_UNIFIED.md](docs/MATH_ASSETS_UNIFIED.md) |
-| 门槛与发布阻断 | [docs/GATEBOARD.md](docs/GATEBOARD.md)、[docs/RELEASE_BLOCKERS.md](docs/RELEASE_BLOCKERS.md) |
-| TS 主循环与入口接入 | [docs/UNIFIED_TS_AGENT_LOOP.md](docs/UNIFIED_TS_AGENT_LOOP.md)、[docs/TS_ENGINE_ENTRY.md](docs/TS_ENGINE_ENTRY.md) |
-| 动态路由、产物修订与运行时加固 | [docs/G2_DYNAMIC_ROUTES.md](docs/G2_DYNAMIC_ROUTES.md)、[docs/G2_ARTIFACT_REDO.md](docs/G2_ARTIFACT_REDO.md)、[docs/G4_RUNTIME_HARDENING.md](docs/G4_RUNTIME_HARDENING.md) |
-| 对照评测配置与报告 | [docs/RUN_CONFIG_LOCK.md](docs/RUN_CONFIG_LOCK.md)、[docs/MATH_AB_REPORT.md](docs/MATH_AB_REPORT.md) |
-| 品牌与两阶段命名迁移 | [docs/NAMING.md](docs/NAMING.md)、[docs/RENAME_MIGRATION.md](docs/RENAME_MIGRATION.md)、[ADR-011](docs/adr/ADR-011-zygos-brand-and-two-phase-migration.md) |
+本仓具身执行层借鉴并二次改造了北京大学 DAGroup 开源项目 [**PyRUA-Lean**](https://github.com/DAGroup-PKU/PyRUA-Lean)（Apache License 2.0）及 [**RLinf/RPent**](https://github.com/RLinf/RPent) LIBERO 仿真宿主生态，全部借鉴文件清单与版权保留说明详见 [`python/astra_embodied/NOTICE`](python/astra_embodied/NOTICE)。
 
----
+针对外部仿真宿主 `RLinf/RPent`（上游基准 `886b3b27`）的 LIBERO 轻量/高清双渲染配置补丁统一收归本仓管理，复现应用命令：
 
-## 品牌与贡献说明
+```bash
+git -C ../RPent apply ../astra-refactored/third_party/patches/rpent-libero-render-profiles.patch
+```
 
-- **品牌迁移**：正式品牌为 **Zygos（天轭）**；当前处于阶段 A（内部整合期），包名、目录与环境变量仍沿用 `astra-*` / `@astra/*` / `ASTRA_*`，详见 [ADR-011](docs/adr/ADR-011-zygos-brand-and-two-phase-migration.md)。
-- **贡献约束**：提交前请阅读 [AGENTS.md](AGENTS.md)，严格遵守注入式模型访问、单根预算、未知请求责任与执行隔离原则；仓库不接收密钥凭据、个人本地日志、标准答案或针对评测题制作的题卡。当前仓库未包含项目级 LICENSE 文件。
+Zygos 双核分权隔离治理、TS 共享原语（M1/R0/R-5 门禁/SHA-256 哈希链）、双层隔离沙箱、AST 参数化零调用 RSI 蒸馏及与华为云 AgentArts 的工程化融合均为本团队自研实现。
