@@ -1,0 +1,240 @@
+From bd46ae3d175944c82ea73cfaab45f7dd59daf97c Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?=E9=98=99=E9=9B=A8=E8=BD=A9?=
+ <16862271+que-yux-uan@user.noreply.gitee.com>
+Date: Mon, 7 Dec 2026 15:13:26 +0800
+Subject: [PATCH] feat(libero): add native and live render profiles
+
+Reproduce: git -C ../RPent apply ../astra-refactored/third_party/patches/rpent-libero-render-profiles.patch
+Upstream base: 886b3b274d3dd30bbc15615ea512d65ae90bc8b3
+Includes the OSMesa/1024 adaptation and the live_light/native_hd profile split.
+---
+ robots/libero/env_server.py                   | 19 +++++++---
+ robots/libero/render_profile.py               | 35 +++++++++++++++++++
+ robots/libero/robot_spec.py                   | 10 +++++-
+ .../robots/libero/test_libero_integration.py  | 20 +++++++++++
+ 4 files changed, 78 insertions(+), 6 deletions(-)
+ create mode 100644 robots/libero/render_profile.py
+
+diff --git a/robots/libero/env_server.py b/robots/libero/env_server.py
+index 86e57d9..3d1e8d3 100644
+--- a/robots/libero/env_server.py
++++ b/robots/libero/env_server.py
+@@ -26,6 +26,7 @@ import numpy as np
+ from rpent.robots.components.env_facade_base import BaseEnvFacade
+ from rpent.utils.logging import get_logger
+ from rpent.utils.serialization import to_numpy_tree
++from robots.libero.render_profile import RENDER_PROFILES, render_profile_from_env
+ 
+ # MuJoCo env vars must be set BEFORE importing anything that touches MuJoCo.
+ os.environ.setdefault("MUJOCO_GL", "egl")
+@@ -56,9 +57,12 @@ def build_env_cfg(
+     specific_reset_id: int = 0,
+     seed: int = 0,
+     max_episode_steps: int = 10000,
++    render_profile: str | None = None,
+ ) -> Any:
+     from omegaconf import OmegaConf
+ 
++    profile = render_profile_from_env(render_profile)
++    camera_size, camera_depth = RENDER_PROFILES[profile]
+     cfg = OmegaConf.create(
+         {
+             "env_type": "libero",
+@@ -83,11 +87,10 @@ def build_env_cfg(
+                 "video_base_dir": "/tmp/primitive_videos",
+             },
+             "init_params": {
+-                "camera_heights": 256,
+-                "camera_widths": 256,
+-                # Render depth too, so we can back-project pixels to world
+-                # from depth + camera calibration
+-                "camera_depths": True,
++                "camera_heights": camera_size,
++                "camera_widths": camera_size,
++                # Native replay and live-light both retain RGB-D calibration.
++                "camera_depths": camera_depth,
+                 "horizon": max_episode_steps,
+                 **(
+                     {"robots": [os.environ["LIBERO_ROBOT_BASE"]]}
+@@ -105,6 +108,7 @@ def make_env(
+     seed: int,
+     suite_name: str = "libero_spatial",
+     max_episode_steps: int = 10000,
++    render_profile: str | None = None,
+ ) -> LiberoEnv:
+     """Build a single-env LiberoEnv pinned to ``task_id`` / ``seed``."""
+     from rlinf.envs.libero.libero_env import LiberoEnv
+@@ -119,6 +123,7 @@ def make_env(
+         specific_reset_id=rid,
+         seed=seed,
+         max_episode_steps=max_episode_steps,
++        render_profile=render_profile,
+     )
+     return LiberoEnv(
+         cfg=cfg, num_envs=1, seed_offset=0, total_num_processes=1, worker_info=None
+@@ -292,6 +297,7 @@ def main():
+     p.add_argument("--task", type=int, default=9)
+     p.add_argument("--seed", type=int, default=0)
+     p.add_argument("--max-episode-steps", type=int, default=10000)
++    p.add_argument("--render-profile", choices=tuple(RENDER_PROFILES), default=None)
+     p.add_argument(
+         "--parent-watch",
+         action="store_true",
+@@ -334,11 +340,13 @@ def main():
+ 
+         torch.cuda.set_device(args.cuda_device)
+ 
++    profile = render_profile_from_env(args.render_profile)
+     raw_env = make_env(
+         args.task,
+         args.seed,
+         suite_name=args.suite,
+         max_episode_steps=args.max_episode_steps,
++        render_profile=profile,
+     )
+     facade = LiberoEnvFacade(
+         raw_env,
+@@ -347,6 +355,7 @@ def main():
+             "task": args.task,
+             "seed": args.seed,
+             "max_episode_steps": args.max_episode_steps,
++            "render_profile": profile,
+         },
+     )
+     try:
+diff --git a/robots/libero/render_profile.py b/robots/libero/render_profile.py
+new file mode 100644
+index 0000000..e19ed4f
+--- /dev/null
++++ b/robots/libero/render_profile.py
+@@ -0,0 +1,35 @@
++# Copyright 2026 The RPent Authors.
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     https://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++
++"""Side-effect-free LIBERO camera profiles shared by server and client."""
++
++from __future__ import annotations
++
++import os
++
++RENDER_PROFILE_ENV = "ASTRA_LIBERO_RENDER_PROFILE"
++RENDER_PROFILES = {
++    "native_hd": (1024, True),
++    "live_light": (256, True),
++}
++
++
++def render_profile_from_env(render_profile: str | None = None) -> str:
++    """Resolve an explicit profile, falling back to the process environment."""
++    profile = render_profile if render_profile is not None else os.environ.get(
++        RENDER_PROFILE_ENV, "native_hd"
++    )
++    if profile not in RENDER_PROFILES:
++        raise ValueError(f"unsupported LIBERO render profile: {profile!r}")
++    return profile
+diff --git a/robots/libero/robot_spec.py b/robots/libero/robot_spec.py
+index 81c7063..0cd89b7 100644
+--- a/robots/libero/robot_spec.py
++++ b/robots/libero/robot_spec.py
+@@ -17,6 +17,7 @@
+ from __future__ import annotations
+ 
+ import argparse
++import os
+ import sys
+ from datetime import datetime
+ from functools import partial
+@@ -367,7 +368,9 @@ def _spawn_env_server(
+         return None, make_rpc_client(args.env_endpoint)
+ 
+     from rpent.utils.config import get_libero_type
++    from robots.libero.render_profile import render_profile_from_env
+ 
++    profile = render_profile_from_env()
+     host, port = "127.0.0.1", pick_free_port()
+     daemon = ProcessDaemon(
+         name="env_server",
+@@ -389,12 +392,15 @@ def _spawn_env_server(
+             "--port",
+             str(port),
+             "--parent-watch",
++            "--render-profile",
++            profile,
+             *_cuda_args(args),
+         ],
+         env_overrides={
+             "LIBERO_TYPE": args.libero_type or get_libero_type(),
+-            "MUJOCO_GL": "egl",
++            "MUJOCO_GL": os.environ.get("MUJOCO_GL", "egl"),
+             "ROBOT_PLATFORM": "LIBERO",
++            "ASTRA_LIBERO_RENDER_PROFILE": profile,
+         },
+         log_path=str(output_dir / "env_server.log"),
+     )
+@@ -487,6 +493,7 @@ def _init_runtime(
+ ) -> tuple[list[ProcessDaemon], dict[str, Any]]:
+     """Initialize every LIBERO component, or only ``components`` when given."""
+     from robots.libero.env_client import LiberoEnvClient
++    from robots.libero.render_profile import render_profile_from_env
+     from rpent.robots.components.molmo_client import MolmoClient
+     from rpent.robots.components.pi05_vla_client import Pi05VLAClient
+     from rpent.robots.components.sam3_client import Sam3Client
+@@ -506,6 +513,7 @@ def _init_runtime(
+                     "task": args.task,
+                     "seed": args.seed,
+                     "max_episode_steps": args.max_episode_steps,
++                    "render_profile": render_profile_from_env(),
+                 },
+             )
+         },
+diff --git a/tests/unit_tests/robots/libero/test_libero_integration.py b/tests/unit_tests/robots/libero/test_libero_integration.py
+index 801c877..0933733 100644
+--- a/tests/unit_tests/robots/libero/test_libero_integration.py
++++ b/tests/unit_tests/robots/libero/test_libero_integration.py
+@@ -20,6 +20,8 @@ import pytest
+ 
+ from robots.libero import robot_spec
+ from robots.libero import toolkit as libero_toolkit
++from robots.libero.env_server import build_env_cfg
++from robots.libero.render_profile import render_profile_from_env
+ from robots.libero.flywheel import LIBERO_SPEC
+ from robots.libero.tools import LiberoPrimitives
+ from rpent.flywheel.episode import validate_episode
+@@ -194,3 +196,21 @@ def test_close_handles_collection_and_video_independently(
+             "flywheel episode finalized: %s", tmp_path / "episode"
+         )
+     assert logger.warning.call_count == (failure is not None)
++
++
++@pytest.mark.parametrize("profile,expected_size", [("native_hd", 1024), ("live_light", 256)])
++def test_render_profile_controls_camera_size_without_dropping_depth(profile, expected_size):
++    cfg = build_env_cfg(render_profile=profile)
++
++    assert int(cfg.init_params.camera_heights) == expected_size
++    assert int(cfg.init_params.camera_widths) == expected_size
++    assert bool(cfg.init_params.camera_depths) is True
++
++
++def test_render_profile_defaults_to_native_and_rejects_unknown(monkeypatch):
++    monkeypatch.delenv("ASTRA_LIBERO_RENDER_PROFILE", raising=False)
++    assert render_profile_from_env() == "native_hd"
++    monkeypatch.setenv("ASTRA_LIBERO_RENDER_PROFILE", "live_light")
++    assert render_profile_from_env() == "live_light"
++    with pytest.raises(ValueError, match="unsupported LIBERO render profile"):
++        render_profile_from_env("unknown")
+
+base-commit: 886b3b274d3dd30bbc15615ea512d65ae90bc8b3
+-- 
+2.34.1
+

@@ -32,3 +32,14 @@ Zygos-Embodied on AgentArts — 第三方开源合规声明（NOTICE）
 PyRUA-Lean 提供具身执行范式与原语层参考；Zygos 双核可信治理（M1 义务 DAG、R0 三方
 安全会审、四级物理证据、单调修复门禁、链式哈希日志）、双层受控代码沙箱与华为云
 AgentArts（MaaS / MCP Gateway / RAG / Studio / Runtime / 评估）深度融合均为本团队工程实现。
+
+四、RPent LIBERO 渲染与 OSMesa 适配补丁
+1. 项目：RPent（RLinf），版权：The RPent Authors，许可证：Apache License, Version 2.0。
+2. 本仓通过 `third_party/patches/rpent-libero-render-profiles.patch` 自包含管理必要修改，
+   不维护外部 RPent fork，也不修改上游 remote。
+3. 上游基准 commit：`886b3b274d3dd30bbc15615ea512d65ae90bc8b3`；
+   本地目标提交：`bd46ae3d175944c82ea73cfaab45f7dd59daf97c`。
+4. 补丁包含原生 1024 RGB-D 高清重放、live_light 256 RGB-D 活体渲染、OSMesa 环境透传、
+   RPC render_profile 元数据校验及对应单元测试。
+5. 在 astra-refactored 仓库根目录、且 ../RPent 已检出上述基准后，一行复现：
+   `git -C ../RPent apply ../astra-refactored/third_party/patches/rpent-libero-render-profiles.patch`
