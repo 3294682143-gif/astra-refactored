@@ -1,0 +1,81 @@
+[info] Using default task order for benchmark 'libero_object_swap' (10 tasks).
+[INIT] backend=libero task=libero_object_swap:task1 seed=0 model=openpangu-2.1-pro
+[robosuite WARNING] No private macro file found! (macros.py:57)
+[robosuite WARNING] It is recommended to use a private macro file (macros.py:58)
+[robosuite WARNING] To setup, run: python /home/ma-user/work/Zygos-Embodied/RPent/.venv/lib/python3.11/site-packages/robosuite/scripts/setup_macros.py (macros.py:59)
+[robosuite WARNING] Could not import robosuite_models. Some robots may not be available. If you want to use these robots, please install robosuite_models from source (https://github.com/ARISE-Initiative/robosuite_models) or through pip install. (__init__.py:30)
+[robosuite WARNING] Could not load the mink-based whole-body IK. Make sure you install related import properly, otherwise you will not be able to use the default IK controller setting for GR1 robot. (__init__.py:40)
+I [daemon] env_server spawned (pid=1219355)
+[DUAL] effect_returned {'action': 'embodied.observe', 'status': 'COMPLETE'}
+[DUAL] effect_returned {'action': 'embodied.try_rsi_reuse', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-1', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-2', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-3', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-4', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-5', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-6', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-7', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-8', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-9', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-10', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-11', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-12', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-13', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-14', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-15', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-16', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-17', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-18', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-19', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-20', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.verify_scene', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-21', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.verify_scene', 'status': 'COMPLETE'}
+I [daemon] env_server spawned (pid=1221663)
+[DUAL] effect_returned {'action': 'embodied.distill_skill', 'status': 'COMPLETE'}
+[DUAL] CONTRACT {}
+[DUAL] RSI_REUSE {'solved': False, 'reason': 'no certified skill closed the fresh layout'}
+[DUAL] M1_PLAN {}
+[DUAL] R0_REVIEW {'verdict': 'PASS', 'revision': 0}
+[DUAL] R0_REVIEW {'verdict': 'PASS', 'revision': 0}
+[DUAL] R0_REVIEW {'verdict': 'ISSUES', 'revision': 0}
+[DUAL] R0_REVIEW {'verdict': 'PASS', 'revision': 1}
+[DUAL] R0_REVIEW {'verdict': 'PASS', 'revision': 1}
+[DUAL] R0_REVIEW {'verdict': 'PASS', 'revision': 1}
+[DUAL] MATH_ASSET {'reason': 'NOT_APPLICABLE'}
+[DUAL] PYTHON_CELL {'cellIndex': 1}
+[DUAL] PYTHON_CELL {'cellIndex': 2}
+[DUAL] PYTHON_CELL {'cellIndex': 3}
+[DUAL] PYTHON_CELL {'cellIndex': 4}
+[DUAL] PYTHON_CELL {'cellIndex': 5}
+[DUAL] PYTHON_CELL {'cellIndex': 6}
+[DUAL] PYTHON_CELL {'cellIndex': 7}
+[DUAL] PYTHON_CELL {'cellIndex': 8}
+[DUAL] PYTHON_CELL {'cellIndex': 9}
+[DUAL] RSI_DISTILL {}
+[DUAL] FINAL {'status': 'SOLVED'}
+METRICS: {"status": "SOLVED", "strictAcceptance": "PERFORMED", "openObligations": [], "cells": 9, "prechecks": 0, "r0Revisions": 1, "outcomeUnknown": false, "backendTier": "tier2_libero_mujoco", "backend": "libero", "task_family": "libero_object_swap:task1", "seed": 0, "model": "openpangu-2.1-pro", "elapsed_s": 183.025, "logical_model_calls": 21, "total_tokens": 74084, "cell_count": 9}
+RECORD: var/astra/embodied_live/pangu_libero_auto2_v2_s0/dual_libero_libero_object_swap_task1_s0.json
+I [daemon] env_server spawned (pid=1223202)
+Traceback (most recent call last):
+  File "/home/ma-user/work/Zygos-Embodied/astra-refactored/scripts/run_dual_kernel_live.py", line 288, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/ma-user/work/Zygos-Embodied/astra-refactored/scripts/run_dual_kernel_live.py", line 274, in main
+    videos = compose_from_record(record_path, out)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ma-user/work/Zygos-Embodied/astra-refactored/scripts/compose_demo_video.py", line 167, in compose_from_record
+    frames, judge, backend_kind = _replay(record)
+                                  ^^^^^^^^^^^^^^^
+  File "/home/ma-user/work/Zygos-Embodied/astra-refactored/scripts/compose_demo_video.py", line 145, in _replay
+    raise RuntimeError(f"replay cell {index} reached OUTCOME_UNKNOWN; replay stopped")
+RuntimeError: replay cell 4 reached OUTCOME_UNKNOWN; replay stopped

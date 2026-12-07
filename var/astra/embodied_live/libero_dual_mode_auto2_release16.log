@@ -1,0 +1,20 @@
+[robosuite WARNING] No private macro file found! (macros.py:57)
+[robosuite WARNING] It is recommended to use a private macro file (macros.py:58)
+[robosuite WARNING] To setup, run: python /home/ma-user/work/Zygos-Embodied/RPent/.venv/lib/python3.11/site-packages/robosuite/scripts/setup_macros.py (macros.py:59)
+[robosuite WARNING] Could not import robosuite_models. Some robots may not be available. If you want to use these robots, please install robosuite_models from source (https://github.com/ARISE-Initiative/robosuite_models) or through pip install. (__init__.py:30)
+[robosuite WARNING] Could not load the mink-based whole-body IK. Make sure you install related import properly, otherwise you will not be able to use the default IK controller setting for GR1 robot. (__init__.py:40)
+I [daemon] env_server spawned (pid=1204123)
+CELL live_light {"cell": 1, "elapsed_s": 9.3713, "env_steps": 27, "exception": null, "outcome": null}
+CELL live_light {"cell": 2, "elapsed_s": 9.6857, "env_steps": 31, "exception": null, "outcome": null}
+CELL live_light {"cell": 3, "elapsed_s": 4.9886, "env_steps": 16, "exception": null, "outcome": null}
+CELL live_light {"cell": 4, "elapsed_s": 9.7775, "env_steps": 29, "exception": null, "outcome": null}
+CELL live_light {"cell": 5, "elapsed_s": 9.6662, "env_steps": 29, "exception": null, "outcome": null}
+CELL live_light {"cell": 6, "elapsed_s": 3.4353, "env_steps": 7, "exception": null, "outcome": null}
+I [daemon] env_server spawned (pid=1206022)
+CELL native_hd {"cell": 1, "elapsed_s": 20.4155, "env_steps": 27, "exception": null, "outcome": null}
+CELL native_hd {"cell": 2, "elapsed_s": 21.6138, "env_steps": 31, "exception": null, "outcome": null}
+CELL native_hd {"cell": 3, "elapsed_s": 11.2568, "env_steps": 16, "exception": null, "outcome": null}
+CELL native_hd {"cell": 4, "elapsed_s": 21.1857, "env_steps": 29, "exception": null, "outcome": null}
+CELL native_hd {"cell": 5, "elapsed_s": 21.5206, "env_steps": 29, "exception": null, "outcome": null}
+CELL native_hd {"cell": 6, "elapsed_s": 7.6821, "env_steps": 7, "exception": null, "outcome": null}
+SUMMARY [{"mode": "live_light", "cells": [{"cell": 1, "elapsed_s": 9.3713, "env_steps": 27, "exception": null, "outcome": null}, {"cell": 2, "elapsed_s": 9.6857, "env_steps": 31, "exception": null, "outcome": null}, {"cell": 3, "elapsed_s": 4.9886, "env_steps": 16, "exception": null, "outcome": null}, {"cell": 4, "elapsed_s": 9.7775, "env_steps": 29, "exception": null, "outcome": null}, {"cell": 5, "elapsed_s": 9.6662, "env_steps": 29, "exception": null, "outcome": null}, {"cell": 6, "elapsed_s": 3.4353, "env_steps": 7, "exception": null, "outcome": null}], "max_cell_elapsed_s": 9.7775, "all_cells_under_25s": true, "judge": {"placements": [], "non_target_displaced": [], "arms_homed": false, "grippers_open": true, "solved": true, "terminated": true, "backend_tier": "tier2_libero_mujoco"}}, {"mode": "native_hd", "cells": [{"cell": 1, "elapsed_s": 20.4155, "env_steps": 27, "exception": null, "outcome": null}, {"cell": 2, "elapsed_s": 21.6138, "env_steps": 31, "exception": null, "outcome": null}, {"cell": 3, "elapsed_s": 11.2568, "env_steps": 16, "exception": null, "outcome": null}, {"cell": 4, "elapsed_s": 21.1857, "env_steps": 29, "exception": null, "outcome": null}, {"cell": 5, "elapsed_s": 21.5206, "env_steps": 29, "exception": null, "outcome": null}, {"cell": 6, "elapsed_s": 7.6821, "env_steps": 7, "exception": null, "outcome": null}], "max_cell_elapsed_s": 21.6138, "all_cells_under_25s": true, "judge": {"placements": [], "non_target_displaced": [], "arms_homed": false, "grippers_open": true, "solved": true, "terminated": true, "backend_tier": "tier2_libero_mujoco"}}]

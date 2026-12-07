@@ -1,0 +1,21 @@
+{
+  "raw": {
+    "path": "var/astra/embodied_live/deepseek_target_grounded_s0/mujoco_solve_equation_s0_raw_1024.mp4",
+    "frames": 300,
+    "fps": 20,
+    "duration_s": 15.0
+  },
+  "hud": {
+    "path": "var/astra/embodied_live/deepseek_target_grounded_s0/mujoco_solve_equation_s0_hud_demo.mp4",
+    "frames": 300,
+    "fps": 20,
+    "duration_s": 15.0
+  },
+  "keyframes": [
+    "var/astra/embodied_live/deepseek_target_grounded_s0/mujoco_solve_equation_s0_start.png",
+    "var/astra/embodied_live/deepseek_target_grounded_s0/mujoco_solve_equation_s0_mid.png",
+    "var/astra/embodied_live/deepseek_target_grounded_s0/mujoco_solve_equation_s0_end.png"
+  ],
+  "native_frames": 300,
+  "solved": true
+}

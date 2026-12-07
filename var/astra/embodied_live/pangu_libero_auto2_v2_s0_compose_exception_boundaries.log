@@ -1,0 +1,28 @@
+[robosuite WARNING] No private macro file found! (macros.py:57)
+[robosuite WARNING] It is recommended to use a private macro file (macros.py:58)
+[robosuite WARNING] To setup, run: python /home/ma-user/work/Zygos-Embodied/RPent/.venv/lib/python3.11/site-packages/robosuite/scripts/setup_macros.py (macros.py:59)
+[robosuite WARNING] Could not import robosuite_models. Some robots may not be available. If you want to use these robots, please install robosuite_models from source (https://github.com/ARISE-Initiative/robosuite_models) or through pip install. (__init__.py:30)
+[robosuite WARNING] Could not load the mink-based whole-body IK. Make sure you install related import properly, otherwise you will not be able to use the default IK controller setting for GR1 robot. (__init__.py:40)
+Warning: RPent output directory is not empty: /home/ma-user/work/Zygos-Embodied/PyRUA-Lean/runs/astra_libero_object_swap_t1_s0; existing files may be overwritten!
+I [daemon] env_server spawned (pid=1236202)
+{
+  "raw": {
+    "path": "var/astra/embodied_live/pangu_libero_auto2_v2_s0/libero_libero_object_swap_task1_s0_raw_1024.mp4",
+    "frames": 300,
+    "fps": 20,
+    "duration_s": 15.0
+  },
+  "hud": {
+    "path": "var/astra/embodied_live/pangu_libero_auto2_v2_s0/libero_libero_object_swap_task1_s0_hud_demo.mp4",
+    "frames": 300,
+    "fps": 20,
+    "duration_s": 15.0
+  },
+  "keyframes": [
+    "var/astra/embodied_live/pangu_libero_auto2_v2_s0/libero_libero_object_swap_task1_s0_start.png",
+    "var/astra/embodied_live/pangu_libero_auto2_v2_s0/libero_libero_object_swap_task1_s0_mid.png",
+    "var/astra/embodied_live/pangu_libero_auto2_v2_s0/libero_libero_object_swap_task1_s0_end.png"
+  ],
+  "native_frames": 300,
+  "solved": true
+}

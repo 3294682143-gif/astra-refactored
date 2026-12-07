@@ -1,0 +1,59 @@
+[info] Applying task order index 0 (permutation: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) for benchmark 'libero_goal' (10 tasks).
+[INIT] backend=libero task=libero_goal:task6 seed=0 model=openpangu-2.1-pro
+[robosuite WARNING] No private macro file found! (macros.py:57)
+[robosuite WARNING] It is recommended to use a private macro file (macros.py:58)
+[robosuite WARNING] To setup, run: python /home/ma-user/work/Zygos-Embodied/RPent/.venv/lib/python3.11/site-packages/robosuite/scripts/setup_macros.py (macros.py:59)
+[robosuite WARNING] Could not import robosuite_models. Some robots may not be available. If you want to use these robots, please install robosuite_models from source (https://github.com/ARISE-Initiative/robosuite_models) or through pip install. (__init__.py:30)
+[robosuite WARNING] Could not load the mink-based whole-body IK. Make sure you install related import properly, otherwise you will not be able to use the default IK controller setting for GR1 robot. (__init__.py:40)
+I [daemon] env_server spawned (pid=1249539)
+[DUAL] effect_returned {'action': 'embodied.observe', 'status': 'COMPLETE'}
+[DUAL] effect_returned {'action': 'embodied.try_rsi_reuse', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-1', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-2', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-3', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-4', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-5', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-6', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-7', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-8', 'phase': 'R0', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-9', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-10', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-11', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-12', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-13', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-14', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-15', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-16', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-17', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.cell_execute', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-18', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] model_returned {'requestId': 'model-19', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.verify_scene', 'status': 'COMPLETE'}
+[DUAL] model_returned {'requestId': 'model-20', 'phase': 'WORK', 'transportStatus': 'COMPLETE', 'dispatchState': 'DISPATCHED'}
+[DUAL] effect_returned {'action': 'embodied.verify_scene', 'status': 'COMPLETE'}
+I [daemon] env_server spawned (pid=1251695)
+[DUAL] effect_returned {'action': 'embodied.distill_skill', 'status': 'COMPLETE'}
+[DUAL] CONTRACT {}
+[DUAL] RSI_REUSE {'solved': False, 'reason': 'no certified skill closed the fresh layout'}
+[DUAL] M1_PLAN {}
+[DUAL] R0_REVIEW {'verdict': 'PASS', 'revision': 0}
+[DUAL] R0_REVIEW {'verdict': 'PASS', 'revision': 0}
+[DUAL] R0_REVIEW {'verdict': 'ISSUES', 'revision': 0}
+[DUAL] R0_REVIEW {'verdict': 'PASS', 'revision': 1}
+[DUAL] R0_REVIEW {'verdict': 'PASS', 'revision': 1}
+[DUAL] R0_REVIEW {'verdict': 'PASS', 'revision': 1}
+[DUAL] PYTHON_CELL {'cellIndex': 1}
+[DUAL] PYTHON_CELL {'cellIndex': 2}
+[DUAL] PYTHON_CELL {'cellIndex': 3}
+[DUAL] PYTHON_CELL {'cellIndex': 4}
+[DUAL] PYTHON_CELL {'cellIndex': 5}
+[DUAL] RSI_DISTILL {}
+[DUAL] FINAL {'status': 'SOLVED'}
+METRICS: {"status": "SOLVED", "strictAcceptance": "PERFORMED", "openObligations": [], "cells": 5, "prechecks": 0, "r0Revisions": 1, "outcomeUnknown": false, "backendTier": "tier2_libero_mujoco", "backend": "libero", "task_family": "libero_goal:task6", "seed": 0, "model": "openpangu-2.1-pro", "elapsed_s": 159.806, "logical_model_calls": 20, "total_tokens": 62352, "cell_count": 5}
+RECORD: var/astra/embodied_live/pangu_libero_goal_task6_v1_s0/dual_libero_libero_goal_task6_s0.json
+I [daemon] env_server spawned (pid=1252935)
+VIDEOS: {"raw": {"path": "var/astra/embodied_live/pangu_libero_goal_task6_v1_s0/libero_libero_goal_task6_s0_raw_1024.mp4", "frames": 300, "fps": 20, "duration_s": 15.0}, "hud": {"path": "var/astra/embodied_live/pangu_libero_goal_task6_v1_s0/libero_libero_goal_task6_s0_hud_demo.mp4", "frames": 300, "fps": 20, "duration_s": 15.0}, "keyframes": ["var/astra/embodied_live/pangu_libero_goal_task6_v1_s0/libero_libero_goal_task6_s0_start.png", "var/astra/embodied_live/pangu_libero_goal_task6_v1_s0/libero_libero_goal_task6_s0_mid.png", "var/astra/embodied_live/pangu_libero_goal_task6_v1_s0/libero_libero_goal_task6_s0_end.png"], "native_frames": 300, "solved": true}
