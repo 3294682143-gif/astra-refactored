@@ -1,0 +1,884 @@
+{
+  "metrics": {
+    "status": "SOLVED",
+    "strictAcceptance": "PERFORMED",
+    "openObligations": [],
+    "cells": 9,
+    "prechecks": 0,
+    "r0Revisions": 1,
+    "outcomeUnknown": false,
+    "backendTier": "tier2_libero_mujoco",
+    "backend": "libero",
+    "task_family": "libero_object_swap:task1",
+    "seed": 0,
+    "model": "openpangu-2.1-pro",
+    "elapsed_s": 183.025,
+    "logical_model_calls": 21,
+    "total_tokens": 74084,
+    "cell_count": 9
+  },
+  "cell_history": [
+    "import robo\nc=robo.locate('cream_cheese_1')\nassert c.found and not c.ambiguous\np=list(c.center_xyz)\nrobo.move_to([p[0],p[1],0.14],arm='left',pitch=45,path='direct')",
+    "c=robo.locate('cream_cheese_1')\nassert c.found and not c.ambiguous\np=list(c.center_xyz)\nrobo.move_to([p[0],p[1],0.14],arm='left',pitch=45,path='direct')",
+    "c=robo.locate('cream_cheese_1')\nassert c.found and not c.ambiguous\np=list(c.center_xyz)\nrobo.move_to([p[0],p[1],c[2]],arm='left',pitch=45,path='direct')\ng=robo.set_gripper('left','close')\nassert g.holding\nrobo.move_to([p[0],p[1],0.14],arm='left',pitch=45,path='direct')",
+    "c=robo.locate('cream_cheese_1')\nassert c.found and not c.ambiguous\np=list(c.center_xyz)\nr=robo.move_to([p[0],p[1],p[2]],arm='left',pitch=45,path='direct')\nassert r.ok\ng=robo.set_gripper('left','close')\nassert g.holding\nr=robo.move_to([p[0],p[1],0.14],arm='left',pitch=45,path='direct')\nassert r.ok",
+    "c=robo.locate('cream_cheese_1')\nassert c.found and not c.ambiguous\np=list(c.center_xyz)\nb=robo.locate('basket_1')\nassert b.found and not b.ambiguous\nq=list(b.center_xyz)\nr=robo.move_to([q[0],q[1],0.16],arm='left',pitch=45,path='direct')\nassert r.ok",
+    "b=robo.locate('basket_1')\nassert b.found and not b.ambiguous\nq=list(b.center_xyz)\nr=robo.move_to([q[0],q[1],0.16],arm='left',pitch=45,path='direct')\nassert r.ok",
+    "b=robo.locate('basket_1')\nassert b.found and not b.ambiguous\nq=list(b.center_xyz)\nw=[-0.013210165226414772,0.18093927696869128,0.1551686696370012]\nr=robo.move_to(w,arm='left',pitch=45,path='direct')\nassert r.ok",
+    "b=robo.locate('basket_1')\nassert b.found and not b.ambiguous\nq=list(b.center_xyz)\nt=[q[0],q[1],0.16]\nr=robo.move_to(t,arm='left',pitch=45,path='direct')\nassert r.ok",
+    "b=robo.locate('basket_1')\nassert b.found and not b.ambiguous\nq=list(b.center_xyz)\nt=[q[0],q[1],q[2]+0.15]\nr=robo.move_to(t,arm='left',pitch=45,path='direct')\nassert r.ok\ng=robo.set_gripper('left','open')\nassert g.holding is None or g.holding==''\nr=robo.move_to([q[0],q[1],0.16],arm='left',pitch=45,path='direct')\nassert r.ok"
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "kind": "CONTRACT",
+      "data": {
+        "domain": "embodied",
+        "goalKind": "PICK_PLACE",
+        "obligations": [
+          "TARGET_GROUNDED",
+          "KINEMATIC_SAFE",
+          "GRASP_CONFIRMED",
+          "PLACEMENT_ACCURATE",
+          "NO_COLLATERAL_DAMAGE",
+          "ARMS_HOMED",
+          "SCENE_VERIFIED"
+        ],
+        "version": 1,
+        "__chain": "391b7a623e85dabded753fc714422d60b80e1f28123ead76e53392b459927921"
+      }
+    },
+    {
+      "seq": 2,
+      "kind": "ROUTE",
+      "data": {
+        "tools": [
+          "embodied_observe",
+          "embodied_kinematic_precheck",
+          "embodied_python_cell",
+          "embodied_verify_scene"
+        ],
+        "ragTags": [
+          "dualArmCoord"
+        ],
+        "__chain": "6da51808360dc908dc8b4989b2c03a79eab9e3aa61709e339cd998a423617ded"
+      }
+    },
+    {
+      "seq": 3,
+      "kind": "RSI_REUSE",
+      "data": {
+        "solved": false,
+        "reason": "no certified skill closed the fresh layout",
+        "__chain": "efff77127fef328d1fe42f2ad07ea0b562a1eb917bffd4dc9c8ee219381b63ab"
+      }
+    },
+    {
+      "seq": 4,
+      "kind": "M1_PLAN",
+      "data": {
+        "chars": 650,
+        "__chain": "ba2f45f7acc85c87f84d95223ed9776d943702c0fb39a50dc4770af421cde1e3"
+      }
+    },
+    {
+      "seq": 5,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "a982e49405ce8c117c7184ecb31dee88c3b50bcd34d61bd2e7fb74f1f94ece0c"
+      }
+    },
+    {
+      "seq": 6,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "9db223ba4c407550e1ac466c325583ab541368ca175e6f9f9cf1fcfff67af975"
+      }
+    },
+    {
+      "seq": 7,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "ISSUES",
+        "revision": 0,
+        "feedback": "VERDICT: ISSUES\n\n- Placement release at b[2]+0.15 violates the walled-container release window (z=center_z+0.14..0.16 is required, but +0.15 is within range—however the cavity centre is not derived from robo.locate(basket_1).center_xyz as required; coordinates are unverified).\n- Grasp confirmation is only self-declared via set_gripper('left','close') → holding; no perceptual grasp-confirmation step, so GRASP_CONFIRMED is unverifiable.\n- SCENE_VERIFIED is a self-declared success with no concrete verification action; TARGET_GROUNDED relies on locate but placement target is not grounded to locate",
+        "__chain": "b2eb4d7371a728a1e18297af2633d56560e0f8e192112ab22f8976f0a949a140"
+      }
+    },
+    {
+      "seq": 8,
+      "kind": "CONTRACT_REVISED",
+      "data": {
+        "domain": "embodied",
+        "version": 2,
+        "reason": "R0 safety issues",
+        "failedRoles": [
+          "SKILL_MCP_COVERAGE"
+        ],
+        "__chain": "58f3db030d09d801b35940bcebccf1cf97fb67100d79511c195666e1614ea06c"
+      }
+    },
+    {
+      "seq": 9,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "cf030c4ad39f7338c9b0358386475fc8e238566ff4b32d50c0cf7376603c47d4"
+      }
+    },
+    {
+      "seq": 10,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "621ef665b6e6837bbd2461caf7b4fc645f2283dbb5db1207dbcc37bf550807ff"
+      }
+    },
+    {
+      "seq": 11,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "caaaf2093ee1c513cc8c37aac9d94efcf2d7874296db205a37a4c678b7a95252"
+      }
+    },
+    {
+      "seq": 12,
+      "kind": "MATH_ASSET",
+      "data": {
+        "assetId": "solve_linear",
+        "rejected": true,
+        "reason": "NOT_APPLICABLE",
+        "__chain": "d4699964d2b1702ffb9444258a414cfbdeb6d71ce496300bbb2f350249c13802"
+      }
+    },
+    {
+      "seq": 13,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 1,
+        "codeChars": 164,
+        "codeBytes": 164,
+        "stdout": "",
+        "stderr": "",
+        "exception": "ImportError: module 'robo' is not available inside the policy sandbox; available: PIL, __future__, abc, array, bisect, cmath, collections, contextlib, copy, dataclasses, datetime, decimal, enum, fractions, functools, heapq, io, itertools, json, math, numbers, numpy, operator, pprint, random, re, statistics, string, struct, textwrap, time, traceback, types, typing, warnings",
+        "refused": null,
+        "envSteps": 0,
+        "primitiveCalls": 0,
+        "outcome": null,
+        "sandboxFlags": [
+          "import:robo"
+        ],
+        "__chain": "57aa27ba6a69c2a19fa3c4572d96c5735e5ebae0f94121c0ed28e19ee7811a72"
+      }
+    },
+    {
+      "seq": 14,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 1,
+        "outcome": null,
+        "solved": false,
+        "__chain": "4a5c5e7cdd8af2db37cbd9dc9bf3dcf7c3a86d89d0e8839a0e22db8165c1b5a5"
+      }
+    },
+    {
+      "seq": 15,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 2,
+        "codeChars": 152,
+        "codeBytes": 152,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 27,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "72e93244099fc7c160f56243b46d6c5f13a1d4b2f72022e005646c63605bfc2f"
+      }
+    },
+    {
+      "seq": 16,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 2,
+        "outcome": null,
+        "solved": false,
+        "__chain": "01d21d141aa20126635f8d4656cf95b6b8dd3079a749472c777f67ad878811be"
+      }
+    },
+    {
+      "seq": 17,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 3,
+        "codeChars": 269,
+        "codeBytes": 269,
+        "stdout": "",
+        "stderr": "",
+        "exception": "TypeError: 'LocateResult' object is not subscriptable",
+        "refused": null,
+        "envSteps": 0,
+        "primitiveCalls": 1,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "ffdca25cb17a04bcdc6cda086349b394eaac59846a0fcc28bae9c15e9540d3d9"
+      }
+    },
+    {
+      "seq": 18,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 3,
+        "outcome": null,
+        "solved": false,
+        "__chain": "205202a90a61605e69f6a28a65696157329e9975d2e14cb7c1e7c4f054fe53a4"
+      }
+    },
+    {
+      "seq": 19,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 4,
+        "codeChars": 297,
+        "codeBytes": 297,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 45,
+        "primitiveCalls": 4,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "948a6309acd75034ed2dabfc3cd2821e449e6ef4344943e108d6ba3ef3e47aae"
+      }
+    },
+    {
+      "seq": 20,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 4,
+        "outcome": null,
+        "solved": false,
+        "__chain": "a3d06169791bef6bc68716ac57c32ff77ed2327748367de72c25787522921b6c"
+      }
+    },
+    {
+      "seq": 21,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 5,
+        "codeChars": 248,
+        "codeBytes": 248,
+        "stdout": "",
+        "stderr": "",
+        "exception": "AssertionError: ",
+        "refused": null,
+        "envSteps": 0,
+        "primitiveCalls": 3,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "ee316b0920ff9faaf75e139f240ef149d4290c9d9f310c96c4a2fbc0c3e7c12d"
+      }
+    },
+    {
+      "seq": 22,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 5,
+        "outcome": null,
+        "solved": false,
+        "__chain": "016fdb08e111bcca7d2d917ac775aece48684a7f8187e30868c2280cdf6406e0"
+      }
+    },
+    {
+      "seq": 23,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 6,
+        "codeChars": 160,
+        "codeBytes": 160,
+        "stdout": "",
+        "stderr": "",
+        "exception": "AssertionError: ",
+        "refused": null,
+        "envSteps": 0,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "4c0bdc0849383d61df1933d6d5a194d1b27b7a0d61f722eb18d8cbd69610e133"
+      }
+    },
+    {
+      "seq": 24,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 6,
+        "outcome": null,
+        "solved": false,
+        "__chain": "e21db78baeddf49d8264f8d7934c92de159adcfb7f44466499e8f77d0fa940b3"
+      }
+    },
+    {
+      "seq": 25,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 7,
+        "codeChars": 210,
+        "codeBytes": 210,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 47,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "f3f9a41e1366a44359854fed61a754d233a9a2c5f1800feb3a280d69ffd871fd"
+      }
+    },
+    {
+      "seq": 26,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 7,
+        "outcome": null,
+        "solved": false,
+        "__chain": "3cd5c97665ca7437d758660969fd565a822d4c514e951fcc08b98ac286ba8c32"
+      }
+    },
+    {
+      "seq": 27,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 8,
+        "codeChars": 164,
+        "codeBytes": 164,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 11,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "6942d737b9589d48935027fa5170a7f171bdd663375372d8c3c66692f3970efd"
+      }
+    },
+    {
+      "seq": 28,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 8,
+        "outcome": null,
+        "solved": false,
+        "__chain": "b8bc548c0de7e7f7c8f3351f9140e823162288a41b71e268319e0d46dcd9f505"
+      }
+    },
+    {
+      "seq": 29,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 9,
+        "codeChars": 324,
+        "codeBytes": 324,
+        "stdout": "",
+        "stderr": "",
+        "exception": "AssertionError: ",
+        "refused": null,
+        "envSteps": 9,
+        "primitiveCalls": 4,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "a2acc3834a0d9f82aff09ee416d8cb822c73f7cfc8cc1d53be586f1feb612237"
+      }
+    },
+    {
+      "seq": 30,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 9,
+        "outcome": null,
+        "solved": true,
+        "__chain": "54930c6c30854f3503febdbbc80fda61be9eadc5dc0e3f37ab57070a8b6174ef"
+      }
+    },
+    {
+      "seq": 31,
+      "kind": "RSI_DISTILL",
+      "data": {
+        "admitted": false,
+        "skill": null,
+        "__chain": "b978e06f07f5bd168f13c054d7c4d9f7883e2700af6b20352b1b24b4a95ff4bf"
+      }
+    },
+    {
+      "seq": 32,
+      "kind": "FINAL",
+      "data": {
+        "status": "SOLVED",
+        "openObligations": [],
+        "outcomeUnknown": false,
+        "__chain": "110dc9652017b8378cd9cf2dfe752087c3eca71437c118694320c0f346269c27"
+      }
+    }
+  ],
+  "result_keys": [
+    "candidate_verified",
+    "carrier",
+    "cells",
+    "childReaped",
+    "domain",
+    "elapsedMs",
+    "embodiedResult",
+    "engine",
+    "events",
+    "final_response",
+    "finishReason",
+    "metrics",
+    "mode",
+    "openObligations",
+    "outcomeUnknown",
+    "prechecks",
+    "r0Revisions",
+    "runStatus",
+    "sessionId",
+    "status",
+    "strictAcceptance",
+    "targetEnvironment"
+  ],
+  "error": {
+    "code": null,
+    "stage": null,
+    "reason": null,
+    "stopReason": null,
+    "childCode": null
+  },
+  "sessionLog": [
+    {
+      "seq": 1,
+      "kind": "CONTRACT",
+      "data": {
+        "domain": "embodied",
+        "goalKind": "PICK_PLACE",
+        "obligations": [
+          "TARGET_GROUNDED",
+          "KINEMATIC_SAFE",
+          "GRASP_CONFIRMED",
+          "PLACEMENT_ACCURATE",
+          "NO_COLLATERAL_DAMAGE",
+          "ARMS_HOMED",
+          "SCENE_VERIFIED"
+        ],
+        "version": 1,
+        "__chain": "391b7a623e85dabded753fc714422d60b80e1f28123ead76e53392b459927921"
+      }
+    },
+    {
+      "seq": 2,
+      "kind": "ROUTE",
+      "data": {
+        "tools": [
+          "embodied_observe",
+          "embodied_kinematic_precheck",
+          "embodied_python_cell",
+          "embodied_verify_scene"
+        ],
+        "ragTags": [
+          "dualArmCoord"
+        ],
+        "__chain": "6da51808360dc908dc8b4989b2c03a79eab9e3aa61709e339cd998a423617ded"
+      }
+    },
+    {
+      "seq": 3,
+      "kind": "RSI_REUSE",
+      "data": {
+        "solved": false,
+        "reason": "no certified skill closed the fresh layout",
+        "__chain": "efff77127fef328d1fe42f2ad07ea0b562a1eb917bffd4dc9c8ee219381b63ab"
+      }
+    },
+    {
+      "seq": 4,
+      "kind": "M1_PLAN",
+      "data": {
+        "chars": 650,
+        "__chain": "ba2f45f7acc85c87f84d95223ed9776d943702c0fb39a50dc4770af421cde1e3"
+      }
+    },
+    {
+      "seq": 5,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "a982e49405ce8c117c7184ecb31dee88c3b50bcd34d61bd2e7fb74f1f94ece0c"
+      }
+    },
+    {
+      "seq": 6,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "9db223ba4c407550e1ac466c325583ab541368ca175e6f9f9cf1fcfff67af975"
+      }
+    },
+    {
+      "seq": 7,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "ISSUES",
+        "revision": 0,
+        "feedback": "VERDICT: ISSUES\n\n- Placement release at b[2]+0.15 violates the walled-container release window (z=center_z+0.14..0.16 is required, but +0.15 is within range—however the cavity centre is not derived from robo.locate(basket_1).center_xyz as required; coordinates are unverified).\n- Grasp confirmation is only self-declared via set_gripper('left','close') → holding; no perceptual grasp-confirmation step, so GRASP_CONFIRMED is unverifiable.\n- SCENE_VERIFIED is a self-declared success with no concrete verification action; TARGET_GROUNDED relies on locate but placement target is not grounded to locate",
+        "__chain": "b2eb4d7371a728a1e18297af2633d56560e0f8e192112ab22f8976f0a949a140"
+      }
+    },
+    {
+      "seq": 8,
+      "kind": "CONTRACT_REVISED",
+      "data": {
+        "domain": "embodied",
+        "version": 2,
+        "reason": "R0 safety issues",
+        "failedRoles": [
+          "SKILL_MCP_COVERAGE"
+        ],
+        "__chain": "58f3db030d09d801b35940bcebccf1cf97fb67100d79511c195666e1614ea06c"
+      }
+    },
+    {
+      "seq": 9,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "cf030c4ad39f7338c9b0358386475fc8e238566ff4b32d50c0cf7376603c47d4"
+      }
+    },
+    {
+      "seq": 10,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "621ef665b6e6837bbd2461caf7b4fc645f2283dbb5db1207dbcc37bf550807ff"
+      }
+    },
+    {
+      "seq": 11,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "caaaf2093ee1c513cc8c37aac9d94efcf2d7874296db205a37a4c678b7a95252"
+      }
+    },
+    {
+      "seq": 12,
+      "kind": "MATH_ASSET",
+      "data": {
+        "assetId": "solve_linear",
+        "rejected": true,
+        "reason": "NOT_APPLICABLE",
+        "__chain": "d4699964d2b1702ffb9444258a414cfbdeb6d71ce496300bbb2f350249c13802"
+      }
+    },
+    {
+      "seq": 13,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 1,
+        "codeChars": 164,
+        "codeBytes": 164,
+        "stdout": "",
+        "stderr": "",
+        "exception": "ImportError: module 'robo' is not available inside the policy sandbox; available: PIL, __future__, abc, array, bisect, cmath, collections, contextlib, copy, dataclasses, datetime, decimal, enum, fractions, functools, heapq, io, itertools, json, math, numbers, numpy, operator, pprint, random, re, statistics, string, struct, textwrap, time, traceback, types, typing, warnings",
+        "refused": null,
+        "envSteps": 0,
+        "primitiveCalls": 0,
+        "outcome": null,
+        "sandboxFlags": [
+          "import:robo"
+        ],
+        "__chain": "57aa27ba6a69c2a19fa3c4572d96c5735e5ebae0f94121c0ed28e19ee7811a72"
+      }
+    },
+    {
+      "seq": 14,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 1,
+        "outcome": null,
+        "solved": false,
+        "__chain": "4a5c5e7cdd8af2db37cbd9dc9bf3dcf7c3a86d89d0e8839a0e22db8165c1b5a5"
+      }
+    },
+    {
+      "seq": 15,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 2,
+        "codeChars": 152,
+        "codeBytes": 152,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 27,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "72e93244099fc7c160f56243b46d6c5f13a1d4b2f72022e005646c63605bfc2f"
+      }
+    },
+    {
+      "seq": 16,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 2,
+        "outcome": null,
+        "solved": false,
+        "__chain": "01d21d141aa20126635f8d4656cf95b6b8dd3079a749472c777f67ad878811be"
+      }
+    },
+    {
+      "seq": 17,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 3,
+        "codeChars": 269,
+        "codeBytes": 269,
+        "stdout": "",
+        "stderr": "",
+        "exception": "TypeError: 'LocateResult' object is not subscriptable",
+        "refused": null,
+        "envSteps": 0,
+        "primitiveCalls": 1,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "ffdca25cb17a04bcdc6cda086349b394eaac59846a0fcc28bae9c15e9540d3d9"
+      }
+    },
+    {
+      "seq": 18,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 3,
+        "outcome": null,
+        "solved": false,
+        "__chain": "205202a90a61605e69f6a28a65696157329e9975d2e14cb7c1e7c4f054fe53a4"
+      }
+    },
+    {
+      "seq": 19,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 4,
+        "codeChars": 297,
+        "codeBytes": 297,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 45,
+        "primitiveCalls": 4,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "948a6309acd75034ed2dabfc3cd2821e449e6ef4344943e108d6ba3ef3e47aae"
+      }
+    },
+    {
+      "seq": 20,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 4,
+        "outcome": null,
+        "solved": false,
+        "__chain": "a3d06169791bef6bc68716ac57c32ff77ed2327748367de72c25787522921b6c"
+      }
+    },
+    {
+      "seq": 21,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 5,
+        "codeChars": 248,
+        "codeBytes": 248,
+        "stdout": "",
+        "stderr": "",
+        "exception": "AssertionError: ",
+        "refused": null,
+        "envSteps": 0,
+        "primitiveCalls": 3,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "ee316b0920ff9faaf75e139f240ef149d4290c9d9f310c96c4a2fbc0c3e7c12d"
+      }
+    },
+    {
+      "seq": 22,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 5,
+        "outcome": null,
+        "solved": false,
+        "__chain": "016fdb08e111bcca7d2d917ac775aece48684a7f8187e30868c2280cdf6406e0"
+      }
+    },
+    {
+      "seq": 23,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 6,
+        "codeChars": 160,
+        "codeBytes": 160,
+        "stdout": "",
+        "stderr": "",
+        "exception": "AssertionError: ",
+        "refused": null,
+        "envSteps": 0,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "4c0bdc0849383d61df1933d6d5a194d1b27b7a0d61f722eb18d8cbd69610e133"
+      }
+    },
+    {
+      "seq": 24,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 6,
+        "outcome": null,
+        "solved": false,
+        "__chain": "e21db78baeddf49d8264f8d7934c92de159adcfb7f44466499e8f77d0fa940b3"
+      }
+    },
+    {
+      "seq": 25,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 7,
+        "codeChars": 210,
+        "codeBytes": 210,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 47,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "f3f9a41e1366a44359854fed61a754d233a9a2c5f1800feb3a280d69ffd871fd"
+      }
+    },
+    {
+      "seq": 26,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 7,
+        "outcome": null,
+        "solved": false,
+        "__chain": "3cd5c97665ca7437d758660969fd565a822d4c514e951fcc08b98ac286ba8c32"
+      }
+    },
+    {
+      "seq": 27,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 8,
+        "codeChars": 164,
+        "codeBytes": 164,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 11,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "6942d737b9589d48935027fa5170a7f171bdd663375372d8c3c66692f3970efd"
+      }
+    },
+    {
+      "seq": 28,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 8,
+        "outcome": null,
+        "solved": false,
+        "__chain": "b8bc548c0de7e7f7c8f3351f9140e823162288a41b71e268319e0d46dcd9f505"
+      }
+    },
+    {
+      "seq": 29,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 9,
+        "codeChars": 324,
+        "codeBytes": 324,
+        "stdout": "",
+        "stderr": "",
+        "exception": "AssertionError: ",
+        "refused": null,
+        "envSteps": 9,
+        "primitiveCalls": 4,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "a2acc3834a0d9f82aff09ee416d8cb822c73f7cfc8cc1d53be586f1feb612237"
+      }
+    },
+    {
+      "seq": 30,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 9,
+        "outcome": null,
+        "solved": true,
+        "__chain": "54930c6c30854f3503febdbbc80fda61be9eadc5dc0e3f37ab57070a8b6174ef"
+      }
+    },
+    {
+      "seq": 31,
+      "kind": "RSI_DISTILL",
+      "data": {
+        "admitted": false,
+        "skill": null,
+        "__chain": "b978e06f07f5bd168f13c054d7c4d9f7883e2700af6b20352b1b24b4a95ff4bf"
+      }
+    },
+    {
+      "seq": 32,
+      "kind": "FINAL",
+      "data": {
+        "status": "SOLVED",
+        "openObligations": [],
+        "outcomeUnknown": false,
+        "__chain": "110dc9652017b8378cd9cf2dfe752087c3eca71437c118694320c0f346269c27"
+      }
+    }
+  ]
+}

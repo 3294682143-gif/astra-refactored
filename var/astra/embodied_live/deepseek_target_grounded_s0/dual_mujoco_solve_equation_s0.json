@@ -1,0 +1,823 @@
+{
+  "metrics": {
+    "status": "SOLVED",
+    "strictAcceptance": "PERFORMED",
+    "openObligations": [],
+    "cells": 6,
+    "prechecks": 1,
+    "r0Revisions": 0,
+    "outcomeUnknown": false,
+    "backendTier": "tier2_mujoco",
+    "backend": "mujoco",
+    "task_family": "solve_equation",
+    "seed": 0,
+    "model": "deepseek-v4.1-flash-1017",
+    "elapsed_s": 68.145,
+    "logical_model_calls": 23,
+    "total_tokens": 88879,
+    "cell_count": 6,
+    "rsi_reuse": {
+      "status": "solved",
+      "seed": 42,
+      "elapsed_s": 2.975,
+      "logical_model_calls": 0,
+      "total_tokens": 0,
+      "rsi_reused": true,
+      "skill_name": "solve_equation_recorded_rsi",
+      "attempted": 1
+    },
+    "rsi_reuse_previous": {
+      "status": "solved",
+      "seed": 42,
+      "elapsed_s": 2.983,
+      "logical_model_calls": 0,
+      "total_tokens": 0,
+      "rsi_reused": true,
+      "skill_name": "solve_equation_recorded_rsi",
+      "attempted": 1
+    }
+  },
+  "cell_history": [
+    "robo.set_gripper('right','open')\ng=robo.set_gripper('right','close')\nassert g.holding is not None, 'grasp failed'\nrobo.move_to([-0.0151,-0.0428,0.905], arm='right', pitch=45, path='direct')",
+    "g=robo.set_gripper('right','open')\nassert g is not None\nr=robo.move_to([-0.0151,-0.0428,0.905],arm='right',pitch=45,path='direct')\nassert r.ok, 'approach failed'\nr2=robo.move_to([-0.0151,-0.0428,0.805],arm='right',pitch=45,path='direct')\nassert r2.ok, 'descend failed'\ng2=robo.set_gripper('right','close')\nassert g2.holding is not None, 'grasp failed'\nr3=robo.move_to([-0.0151,-0.0428,0.905],arm='right',pitch=45,path='direct')\nassert r3.ok, 'lift failed'",
+    "r=robo.move_to([0.05,0.0,0.905],arm='right',pitch=45,path='direct')\nassert r.ok,'transit failed'\nr2=robo.move_to([0.05,0.0,0.815],arm='right',pitch=45,path='direct')\nassert r2.ok,'hover failed'\ng=robo.set_gripper('right','open')\nassert g is not None\nr3=robo.move_to([0.05,0.0,0.905],arm='right',pitch=45,path='direct')\nassert r3.ok,'retreat failed'",
+    "r=robo.locate('digit 5')\nassert r.found and not r.ambiguous, 'locate failed'\nc=list(r.center_xyz)\nr1=robo.move_to([c[0],c[1],0.905],arm='right',pitch=45,path='direct')\nassert r1.ok,'high approach failed'\nr2=robo.move_to([c[0],c[1],0.805],arm='right',pitch=45,path='direct')\nassert r2.ok,'descend failed'\ng=robo.set_gripper('right','close')\nassert g.holding is not None,'grasp failed'\nr3=robo.move_to([c[0],c[1],0.905],arm='right',pitch=45,path='direct')\nassert r3.ok,'lift failed'",
+    "r=robo.move_to([0.05,0.0,0.815],arm='right',pitch=45,path='direct')\nassert r.ok,'hover failed'\ng=robo.set_gripper('right','open')\nassert g is not None\nr2=robo.move_to([0.05,0.0,0.905],arm='right',pitch=45,path='direct')\nassert r2.ok,'retreat failed'",
+    "r=robo.home('both')\nassert r.ok,'home failed'\n"
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "kind": "CONTRACT",
+      "data": {
+        "domain": "embodied",
+        "goalKind": "MATH_EMBODIED_HYBRID",
+        "obligations": [
+          "TARGET_GROUNDED",
+          "KINEMATIC_SAFE",
+          "GRASP_CONFIRMED",
+          "PLACEMENT_ACCURATE",
+          "NO_COLLATERAL_DAMAGE",
+          "ARMS_HOMED",
+          "SCENE_VERIFIED"
+        ],
+        "version": 1,
+        "__chain": "04344d255b0e801c0be1dbe235c973b0b85c475bcbe52a82f612b974c3915106"
+      }
+    },
+    {
+      "seq": 2,
+      "kind": "ROUTE",
+      "data": {
+        "tools": [
+          "embodied_observe",
+          "embodied_kinematic_precheck",
+          "embodied_python_cell",
+          "embodied_verify_scene",
+          "zygos_math_asset"
+        ],
+        "ragTags": [
+          "dualArmCoord",
+          "precisionInsertion",
+          "mathLogicHybrid"
+        ],
+        "__chain": "d3f3443a289e70b79f5985648ee1462279cdbe75a002e7ace425027253dceafa"
+      }
+    },
+    {
+      "seq": 3,
+      "kind": "RSI_REUSE",
+      "data": {
+        "solved": false,
+        "reason": "no certified skill closed the fresh layout",
+        "__chain": "271dd8b62f01c79c0d566a077b6b048be51f1c4a1717ee28fe3e73d69050a9ad"
+      }
+    },
+    {
+      "seq": 4,
+      "kind": "M1_PLAN",
+      "data": {
+        "chars": 703,
+        "__chain": "3ac91a33a4d156445a28247572de43128efd372fe2da667ead8919aeec70dd1b"
+      }
+    },
+    {
+      "seq": 5,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "aa0c6fac8d603966e78c9f8d6903a211d68ec87427b83a650b83d8e3e82e2906"
+      }
+    },
+    {
+      "seq": 6,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "bb59ac54bf529de2d7391f71955bb02b497d461b74c1a35f02ac799a9121ff31"
+      }
+    },
+    {
+      "seq": 7,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "03bf6cb02838c804ba8b8cfdacbd1c4b2c36223e2834566ab0e7762f3cf8aa82"
+      }
+    },
+    {
+      "seq": 8,
+      "kind": "MATH_ASSET",
+      "data": {
+        "assetId": "solve_linear",
+        "result": {
+          "asset_id": "solve_linear",
+          "answer": {
+            "x": "5",
+            "x_float": 5,
+            "x_int": 5
+          },
+          "evidence_tier": "EXACT_FOR_INPUT"
+        },
+        "cacheHit": false,
+        "__chain": "b485d676dd9c1bd7c28cae3ac24cec3573d31d36d658b8f12423e8793620b6d5"
+      }
+    },
+    {
+      "seq": 9,
+      "kind": "KINEMATIC_CHECK",
+      "data": {
+        "arm": "right",
+        "target_xyz": [
+          -0.0151,
+          -0.0428,
+          0.805
+        ],
+        "reachable": true,
+        "collides": false,
+        "violations": [],
+        "cacheHit": false,
+        "__chain": "8e732869b3596be564513bb5949a97743042875b9968b9004f8e8068c3512195"
+      }
+    },
+    {
+      "seq": 10,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 1,
+        "codeChars": 189,
+        "codeBytes": 189,
+        "stdout": "",
+        "stderr": "",
+        "exception": "AssertionError: grasp failed",
+        "refused": null,
+        "envSteps": 136,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "9919e8dbf84ff1faaa8132906549e21a55b1627828dc3fceecf3bafbd41ac8bf"
+      }
+    },
+    {
+      "seq": 11,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 1,
+        "outcome": null,
+        "solved": false,
+        "__chain": "63d9df557ba540018f47a8b5b5693cbd748d9d55a5da3d18fd0ea3cb8edb3543"
+      }
+    },
+    {
+      "seq": 12,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 2,
+        "codeChars": 455,
+        "codeBytes": 455,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 710,
+        "primitiveCalls": 5,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "97dfc3f30d5c9248163d03839c64a9003c5d913813c8e629c239450aba6fc44c"
+      }
+    },
+    {
+      "seq": 13,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 2,
+        "outcome": null,
+        "solved": false,
+        "__chain": "e171cfa3dc4e05beb95fc27e6f7eca9b4daae1991de35873ba7f886bd71b0652"
+      }
+    },
+    {
+      "seq": 14,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 3,
+        "codeChars": 348,
+        "codeBytes": 348,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 514,
+        "primitiveCalls": 4,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "17840a32ab8b76a96d6432f965498978b3c14d06d57a232ee4180e063b891f26"
+      }
+    },
+    {
+      "seq": 15,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 3,
+        "outcome": null,
+        "solved": false,
+        "__chain": "e0ab591d9d56b713b30d82a8df73db65d16122254cab5c7acde8946b3aec3baf"
+      }
+    },
+    {
+      "seq": 16,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "55035cbc3b9523116c70ea3d883cfd4d70de4aedc5443f6bf9f48e7474884ae3"
+      }
+    },
+    {
+      "seq": 17,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 4,
+        "codeChars": 480,
+        "codeBytes": 480,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 414,
+        "primitiveCalls": 5,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "dac5ae10a8e96e6f6c7279a3f2137b0cecc318c5064229bddcbdbe99bd8801c8"
+      }
+    },
+    {
+      "seq": 18,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 4,
+        "outcome": null,
+        "solved": false,
+        "__chain": "68eaa91a59138844f1b187e339736652721de7915fd1847697e08551ca64f39b"
+      }
+    },
+    {
+      "seq": 19,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 5,
+        "codeChars": 249,
+        "codeBytes": 249,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 380,
+        "primitiveCalls": 3,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "cf06d159c32b212d740df6c75164d230a3030aeaec5dd71beecde3189a41e70a"
+      }
+    },
+    {
+      "seq": 20,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 5,
+        "outcome": null,
+        "solved": false,
+        "__chain": "91b6051573cbcbea8e0b448ae7a64e38f36d1e099ae7b68e4bb57a7becfc3dcc"
+      }
+    },
+    {
+      "seq": 21,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "ce47a60aad8c31447aeaeb068677b6bd1a2ebaf886cd37b76f90644f7421f4f0"
+      }
+    },
+    {
+      "seq": 22,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "bc551ca0e6fc5922189814edf2366db729cb0c6dbfc4a21fe2f1c011f436089c"
+      }
+    },
+    {
+      "seq": 23,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "8f0f257c97704d5b68aef5d11fa5e8fa3309dcc91e64c7f73184f898f86176c6"
+      }
+    },
+    {
+      "seq": 24,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "3b544907c469039edac5e23efb372b9f559585cab6c20133078c7a4c0c1717a4"
+      }
+    },
+    {
+      "seq": 25,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "6183e9f231db5c5e8eafa55952babd86ac1a7d95bdf1ba398c9cad93e2a15d5a"
+      }
+    },
+    {
+      "seq": 26,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 6,
+        "codeChars": 46,
+        "codeBytes": 46,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 241,
+        "primitiveCalls": 1,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "eb03aceb5a75bdab8b9e74af92944a2399052fd14b237d4f40223609219d8e3e"
+      }
+    },
+    {
+      "seq": 27,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 6,
+        "outcome": null,
+        "solved": true,
+        "__chain": "e81c62d6666ce782e9eb3e868c9ceb812f254c9106fec9bf1e8d955edc85b17e"
+      }
+    },
+    {
+      "seq": 28,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "2ecf063a784ae35a6445cb63707168fe6482b528447d022e43d4fd924a6d831c"
+      }
+    },
+    {
+      "seq": 29,
+      "kind": "RSI_DISTILL",
+      "data": {
+        "admitted": false,
+        "skill": null,
+        "__chain": "0e9c6668a5193455984d8540869264fe5dd9733a2e0e7f08100df43b8a2bc628"
+      }
+    },
+    {
+      "seq": 30,
+      "kind": "FINAL",
+      "data": {
+        "status": "SOLVED",
+        "openObligations": [],
+        "outcomeUnknown": false,
+        "__chain": "7dbb06a6c38bf1600e699c52c2d03c7c5dcc96e0836b6c3002e0836f83198376"
+      }
+    }
+  ],
+  "result_keys": [
+    "candidate_verified",
+    "carrier",
+    "cells",
+    "childReaped",
+    "domain",
+    "elapsedMs",
+    "embodiedResult",
+    "engine",
+    "events",
+    "final_response",
+    "finishReason",
+    "metrics",
+    "mode",
+    "openObligations",
+    "outcomeUnknown",
+    "prechecks",
+    "r0Revisions",
+    "runStatus",
+    "sessionId",
+    "status",
+    "strictAcceptance",
+    "targetEnvironment"
+  ],
+  "error": {
+    "code": null,
+    "stage": null,
+    "reason": null,
+    "stopReason": null,
+    "childCode": null
+  },
+  "sessionLog": [
+    {
+      "seq": 1,
+      "kind": "CONTRACT",
+      "data": {
+        "domain": "embodied",
+        "goalKind": "MATH_EMBODIED_HYBRID",
+        "obligations": [
+          "TARGET_GROUNDED",
+          "KINEMATIC_SAFE",
+          "GRASP_CONFIRMED",
+          "PLACEMENT_ACCURATE",
+          "NO_COLLATERAL_DAMAGE",
+          "ARMS_HOMED",
+          "SCENE_VERIFIED"
+        ],
+        "version": 1,
+        "__chain": "04344d255b0e801c0be1dbe235c973b0b85c475bcbe52a82f612b974c3915106"
+      }
+    },
+    {
+      "seq": 2,
+      "kind": "ROUTE",
+      "data": {
+        "tools": [
+          "embodied_observe",
+          "embodied_kinematic_precheck",
+          "embodied_python_cell",
+          "embodied_verify_scene",
+          "zygos_math_asset"
+        ],
+        "ragTags": [
+          "dualArmCoord",
+          "precisionInsertion",
+          "mathLogicHybrid"
+        ],
+        "__chain": "d3f3443a289e70b79f5985648ee1462279cdbe75a002e7ace425027253dceafa"
+      }
+    },
+    {
+      "seq": 3,
+      "kind": "RSI_REUSE",
+      "data": {
+        "solved": false,
+        "reason": "no certified skill closed the fresh layout",
+        "__chain": "271dd8b62f01c79c0d566a077b6b048be51f1c4a1717ee28fe3e73d69050a9ad"
+      }
+    },
+    {
+      "seq": 4,
+      "kind": "M1_PLAN",
+      "data": {
+        "chars": 703,
+        "__chain": "3ac91a33a4d156445a28247572de43128efd372fe2da667ead8919aeec70dd1b"
+      }
+    },
+    {
+      "seq": 5,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "aa0c6fac8d603966e78c9f8d6903a211d68ec87427b83a650b83d8e3e82e2906"
+      }
+    },
+    {
+      "seq": 6,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "bb59ac54bf529de2d7391f71955bb02b497d461b74c1a35f02ac799a9121ff31"
+      }
+    },
+    {
+      "seq": 7,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "03bf6cb02838c804ba8b8cfdacbd1c4b2c36223e2834566ab0e7762f3cf8aa82"
+      }
+    },
+    {
+      "seq": 8,
+      "kind": "MATH_ASSET",
+      "data": {
+        "assetId": "solve_linear",
+        "result": {
+          "asset_id": "solve_linear",
+          "answer": {
+            "x": "5",
+            "x_float": 5,
+            "x_int": 5
+          },
+          "evidence_tier": "EXACT_FOR_INPUT"
+        },
+        "cacheHit": false,
+        "__chain": "b485d676dd9c1bd7c28cae3ac24cec3573d31d36d658b8f12423e8793620b6d5"
+      }
+    },
+    {
+      "seq": 9,
+      "kind": "KINEMATIC_CHECK",
+      "data": {
+        "arm": "right",
+        "target_xyz": [
+          -0.0151,
+          -0.0428,
+          0.805
+        ],
+        "reachable": true,
+        "collides": false,
+        "violations": [],
+        "cacheHit": false,
+        "__chain": "8e732869b3596be564513bb5949a97743042875b9968b9004f8e8068c3512195"
+      }
+    },
+    {
+      "seq": 10,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 1,
+        "codeChars": 189,
+        "codeBytes": 189,
+        "stdout": "",
+        "stderr": "",
+        "exception": "AssertionError: grasp failed",
+        "refused": null,
+        "envSteps": 136,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "9919e8dbf84ff1faaa8132906549e21a55b1627828dc3fceecf3bafbd41ac8bf"
+      }
+    },
+    {
+      "seq": 11,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 1,
+        "outcome": null,
+        "solved": false,
+        "__chain": "63d9df557ba540018f47a8b5b5693cbd748d9d55a5da3d18fd0ea3cb8edb3543"
+      }
+    },
+    {
+      "seq": 12,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 2,
+        "codeChars": 455,
+        "codeBytes": 455,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 710,
+        "primitiveCalls": 5,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "97dfc3f30d5c9248163d03839c64a9003c5d913813c8e629c239450aba6fc44c"
+      }
+    },
+    {
+      "seq": 13,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 2,
+        "outcome": null,
+        "solved": false,
+        "__chain": "e171cfa3dc4e05beb95fc27e6f7eca9b4daae1991de35873ba7f886bd71b0652"
+      }
+    },
+    {
+      "seq": 14,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 3,
+        "codeChars": 348,
+        "codeBytes": 348,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 514,
+        "primitiveCalls": 4,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "17840a32ab8b76a96d6432f965498978b3c14d06d57a232ee4180e063b891f26"
+      }
+    },
+    {
+      "seq": 15,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 3,
+        "outcome": null,
+        "solved": false,
+        "__chain": "e0ab591d9d56b713b30d82a8df73db65d16122254cab5c7acde8946b3aec3baf"
+      }
+    },
+    {
+      "seq": 16,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "55035cbc3b9523116c70ea3d883cfd4d70de4aedc5443f6bf9f48e7474884ae3"
+      }
+    },
+    {
+      "seq": 17,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 4,
+        "codeChars": 480,
+        "codeBytes": 480,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 414,
+        "primitiveCalls": 5,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "dac5ae10a8e96e6f6c7279a3f2137b0cecc318c5064229bddcbdbe99bd8801c8"
+      }
+    },
+    {
+      "seq": 18,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 4,
+        "outcome": null,
+        "solved": false,
+        "__chain": "68eaa91a59138844f1b187e339736652721de7915fd1847697e08551ca64f39b"
+      }
+    },
+    {
+      "seq": 19,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 5,
+        "codeChars": 249,
+        "codeBytes": 249,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 380,
+        "primitiveCalls": 3,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "cf06d159c32b212d740df6c75164d230a3030aeaec5dd71beecde3189a41e70a"
+      }
+    },
+    {
+      "seq": 20,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 5,
+        "outcome": null,
+        "solved": false,
+        "__chain": "91b6051573cbcbea8e0b448ae7a64e38f36d1e099ae7b68e4bb57a7becfc3dcc"
+      }
+    },
+    {
+      "seq": 21,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "ce47a60aad8c31447aeaeb068677b6bd1a2ebaf886cd37b76f90644f7421f4f0"
+      }
+    },
+    {
+      "seq": 22,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "bc551ca0e6fc5922189814edf2366db729cb0c6dbfc4a21fe2f1c011f436089c"
+      }
+    },
+    {
+      "seq": 23,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "8f0f257c97704d5b68aef5d11fa5e8fa3309dcc91e64c7f73184f898f86176c6"
+      }
+    },
+    {
+      "seq": 24,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "3b544907c469039edac5e23efb372b9f559585cab6c20133078c7a4c0c1717a4"
+      }
+    },
+    {
+      "seq": 25,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "6183e9f231db5c5e8eafa55952babd86ac1a7d95bdf1ba398c9cad93e2a15d5a"
+      }
+    },
+    {
+      "seq": 26,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 6,
+        "codeChars": 46,
+        "codeBytes": 46,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 241,
+        "primitiveCalls": 1,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "eb03aceb5a75bdab8b9e74af92944a2399052fd14b237d4f40223609219d8e3e"
+      }
+    },
+    {
+      "seq": 27,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 6,
+        "outcome": null,
+        "solved": true,
+        "__chain": "e81c62d6666ce782e9eb3e868c9ceb812f254c9106fec9bf1e8d955edc85b17e"
+      }
+    },
+    {
+      "seq": 28,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "2ecf063a784ae35a6445cb63707168fe6482b528447d022e43d4fd924a6d831c"
+      }
+    },
+    {
+      "seq": 29,
+      "kind": "RSI_DISTILL",
+      "data": {
+        "admitted": false,
+        "skill": null,
+        "__chain": "0e9c6668a5193455984d8540869264fe5dd9733a2e0e7f08100df43b8a2bc628"
+      }
+    },
+    {
+      "seq": 30,
+      "kind": "FINAL",
+      "data": {
+        "status": "SOLVED",
+        "openObligations": [],
+        "outcomeUnknown": false,
+        "__chain": "7dbb06a6c38bf1600e699c52c2d03c7c5dcc96e0836b6c3002e0836f83198376"
+      }
+    }
+  ]
+}

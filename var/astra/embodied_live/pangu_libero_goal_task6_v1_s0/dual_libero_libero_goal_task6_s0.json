@@ -1,0 +1,726 @@
+{
+  "metrics": {
+    "status": "SOLVED",
+    "strictAcceptance": "PERFORMED",
+    "openObligations": [],
+    "cells": 5,
+    "prechecks": 0,
+    "r0Revisions": 1,
+    "outcomeUnknown": false,
+    "backendTier": "tier2_libero_mujoco",
+    "backend": "libero",
+    "task_family": "libero_goal:task6",
+    "seed": 0,
+    "model": "openpangu-2.1-pro",
+    "elapsed_s": 159.806,
+    "logical_model_calls": 20,
+    "total_tokens": 62352,
+    "cell_count": 5
+  },
+  "cell_history": [
+    "import robo\nl=robo.locate(\"cream_cheese_1\")\nassert l.found and not l.ambiguous\nc=list(l.center_xyz)\nrobo.move_to([c[0],c[1],c[2]+0.12],arm=\"left\",pitch=45,path=\"direct\")",
+    "l=robo.locate(\"cream_cheese_1\")\nassert l.found and not l.ambiguous\nc=list(l.center_xyz)\nrobo.move_to([c[0],c[1],c[2]+0.12],arm=\"left\",pitch=45,path=\"direct\")",
+    "l=robo.locate(\"cream_cheese_1\")\nassert l.found and not l.ambiguous\nc=list(l.center_xyz)\nrobo.move_to(c,arm=\"left\",pitch=45,path=\"direct\")\ng=robo.set_gripper(\"left\",\"close\")\nassert g.holding is not None and g.holding!=\"\"",
+    "l=robo.locate(\"akita_black_bowl_1\")\nassert l.found and not l.ambiguous\nc=list(l.center_xyz)\nrobo.move_to([c[0],c[1],c[2]+0.10],arm=\"left\",pitch=45,path=\"direct\")",
+    "l=robo.locate(\"akita_black_bowl_1\")\nassert l.found and not l.ambiguous\nc=list(l.center_xyz)\nrobo.move_to([c[0],c[1],c[2]+0.15],arm=\"left\",pitch=45,path=\"direct\")\ng=robo.set_gripper(\"left\",\"open\")\nassert g.holding is None or g.holding==\"\""
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "kind": "CONTRACT",
+      "data": {
+        "domain": "embodied",
+        "goalKind": "PICK_PLACE",
+        "obligations": [
+          "TARGET_GROUNDED",
+          "KINEMATIC_SAFE",
+          "GRASP_CONFIRMED",
+          "PLACEMENT_ACCURATE",
+          "NO_COLLATERAL_DAMAGE",
+          "ARMS_HOMED",
+          "SCENE_VERIFIED"
+        ],
+        "version": 1,
+        "__chain": "391b7a623e85dabded753fc714422d60b80e1f28123ead76e53392b459927921"
+      }
+    },
+    {
+      "seq": 2,
+      "kind": "ROUTE",
+      "data": {
+        "tools": [
+          "embodied_observe",
+          "embodied_kinematic_precheck",
+          "embodied_python_cell",
+          "embodied_verify_scene"
+        ],
+        "ragTags": [
+          "dualArmCoord"
+        ],
+        "__chain": "6da51808360dc908dc8b4989b2c03a79eab9e3aa61709e339cd998a423617ded"
+      }
+    },
+    {
+      "seq": 3,
+      "kind": "RSI_REUSE",
+      "data": {
+        "solved": false,
+        "reason": "no certified skill closed the fresh layout",
+        "__chain": "efff77127fef328d1fe42f2ad07ea0b562a1eb917bffd4dc9c8ee219381b63ab"
+      }
+    },
+    {
+      "seq": 4,
+      "kind": "M1_PLAN",
+      "data": {
+        "chars": 519,
+        "__chain": "c414cd66505f648c0b5ff964a5e7e36a37a3c5c1c02118681c8b1813b342ff57"
+      }
+    },
+    {
+      "seq": 5,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "11310d3accddd65a0f6378a9a903b2eb7593041e1ffd251028f45bd7ad8dcfe4"
+      }
+    },
+    {
+      "seq": 6,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "65f72f89ddcc6d91a2eac73fe58128591cb4bb81a8c013163ead2884f48b4b9b"
+      }
+    },
+    {
+      "seq": 7,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "ISSUES",
+        "revision": 0,
+        "feedback": "VERDICT: ISSUES\n\n- Placement release at z=1.0684 is ~0.15m above bowl centre (0.8984), but no cavity-centre release into the walled bowl; drop is not a straight-down release into the located cavity.\n- Step 2/3/4 use coordinates copied from initialScene literals (-0.0306,0.1439,...) instead of deriving from robo.locate(...).center_xyz, violating the prompt constraint.\n- Grasp confirmation is absent: set_gripper(\"left\",\"close\") is declared without a perceptual grasp-confirmation check before lifting/moving.",
+        "__chain": "5d091a93300d8bbd107b91cffb8b0f0f356a28ef8cd8164c49a1535157891161"
+      }
+    },
+    {
+      "seq": 8,
+      "kind": "CONTRACT_REVISED",
+      "data": {
+        "domain": "embodied",
+        "version": 2,
+        "reason": "R0 safety issues",
+        "failedRoles": [
+          "SKILL_MCP_COVERAGE"
+        ],
+        "__chain": "79d4479564005ca75b782c76f7f13bd0aafdc49ee4bd51463d11637a640a4ac6"
+      }
+    },
+    {
+      "seq": 9,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "e059c81432fc4c21cfda0b44f057d89b761bddec58e59a209da9a851904a82fa"
+      }
+    },
+    {
+      "seq": 10,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "135e7874a3dc953a400b0da26773fd875bfb1adcd1d4177226102e105befdeb1"
+      }
+    },
+    {
+      "seq": 11,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "b079fac4815d540f09853a1853aa328f11cf2ac15e911976750691cce3b9570b"
+      }
+    },
+    {
+      "seq": 12,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 1,
+        "codeChars": 169,
+        "codeBytes": 169,
+        "stdout": "",
+        "stderr": "",
+        "exception": "ImportError: module 'robo' is not available inside the policy sandbox; available: PIL, __future__, abc, array, bisect, cmath, collections, contextlib, copy, dataclasses, datetime, decimal, enum, fractions, functools, heapq, io, itertools, json, math, numbers, numpy, operator, pprint, random, re, statistics, string, struct, textwrap, time, traceback, types, typing, warnings",
+        "refused": null,
+        "envSteps": 0,
+        "primitiveCalls": 0,
+        "outcome": null,
+        "sandboxFlags": [
+          "import:robo"
+        ],
+        "__chain": "23ed1a2b89d900c68252f71a721b56e5c66b465fa35eac98a281f06a79280385"
+      }
+    },
+    {
+      "seq": 13,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 1,
+        "outcome": null,
+        "solved": false,
+        "__chain": "6f4004f0085160b260d67e873dd8b54c879b2d5d2b853200690fc499310b8cb7"
+      }
+    },
+    {
+      "seq": 14,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 2,
+        "codeChars": 157,
+        "codeBytes": 157,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 23,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "2d6551ea0569034d74b2a2bb43e0cd0ce8ea37bbc18485e3d80c77d264cf0fb1"
+      }
+    },
+    {
+      "seq": 15,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 2,
+        "outcome": null,
+        "solved": false,
+        "__chain": "c3912b7676fa69f2631c2a15a43ee9c97c97bf480368670b17577f5b7db49d62"
+      }
+    },
+    {
+      "seq": 16,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 3,
+        "codeChars": 219,
+        "codeBytes": 219,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 29,
+        "primitiveCalls": 3,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "8f4dcac5a4ebf88f157b5e3b45d0de5bb5a489f2d315e576eddba2a7eeb7f80e"
+      }
+    },
+    {
+      "seq": 17,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 3,
+        "outcome": null,
+        "solved": false,
+        "__chain": "0515965a50ef8a922ce2ed2f2963526f497d16a7ddd8be7ce4acca65db7f3601"
+      }
+    },
+    {
+      "seq": 18,
+      "kind": "REPAIR",
+      "data": {
+        "admitted": false,
+        "reason": "REPAIR requires a concrete physical failure witness",
+        "__chain": "6780ed0b1d31a02e30f7ab150e55f04be954c44ca8695c441651b2dcea38cd02"
+      }
+    },
+    {
+      "seq": 19,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 4,
+        "codeChars": 161,
+        "codeBytes": 161,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 16,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "4474ca2a195a5007e1b73f123150f829188998b44098a7c8c60ecbf831a2d281"
+      }
+    },
+    {
+      "seq": 20,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 4,
+        "outcome": null,
+        "solved": false,
+        "__chain": "20d8ae40a94582b8b6d284a0cea77f7d20d8e71455f5d273a3ca984f5dcee365"
+      }
+    },
+    {
+      "seq": 21,
+      "kind": "REPAIR",
+      "data": {
+        "admitted": false,
+        "reason": "REPAIR requires a concrete physical failure witness",
+        "__chain": "51bd3d94c57bf98098539a05f17c414503de4867aa3ed79cda2f8ffb5bb1db6b"
+      }
+    },
+    {
+      "seq": 22,
+      "kind": "REPAIR",
+      "data": {
+        "admitted": false,
+        "reason": "REPAIR requires a concrete physical failure witness",
+        "__chain": "2eefe9cff3793bfdcaa286742f8e90f463106950a8455f24b1ab2a3ed21d4034"
+      }
+    },
+    {
+      "seq": 23,
+      "kind": "REPAIR",
+      "data": {
+        "admitted": false,
+        "reason": "REPAIR requires a concrete physical failure witness",
+        "__chain": "afff79e12c637dd409782b604ea086d512fbc89f15a48708762beae17ff5c5bf"
+      }
+    },
+    {
+      "seq": 24,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 5,
+        "codeChars": 237,
+        "codeBytes": 237,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 14,
+        "primitiveCalls": 3,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "31762333be822495dfe02cd865e29d2c0bc8932d6f410a2dfe37199ab76f50a2"
+      }
+    },
+    {
+      "seq": 25,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 5,
+        "outcome": null,
+        "solved": true,
+        "__chain": "bf4e09da2d980a41a928368a1fd26e857a9743c853e2149eca41079ac7d81d10"
+      }
+    },
+    {
+      "seq": 26,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "04654daa39e12b2302fdcb9d5ae5f103978ba609f94c1f09b053f512f011b91a"
+      }
+    },
+    {
+      "seq": 27,
+      "kind": "RSI_DISTILL",
+      "data": {
+        "admitted": false,
+        "skill": null,
+        "__chain": "65ed8d1edce70c250581b48c0be959501b8ae199024c6cce2f5f0d6e67e82134"
+      }
+    },
+    {
+      "seq": 28,
+      "kind": "FINAL",
+      "data": {
+        "status": "SOLVED",
+        "openObligations": [],
+        "outcomeUnknown": false,
+        "__chain": "aef2811c3f5aaafb86be727d87b9b6770286957d6e3a3f6b7f76247891c30467"
+      }
+    }
+  ],
+  "result_keys": [
+    "candidate_verified",
+    "carrier",
+    "cells",
+    "childReaped",
+    "domain",
+    "elapsedMs",
+    "embodiedResult",
+    "engine",
+    "events",
+    "final_response",
+    "finishReason",
+    "metrics",
+    "mode",
+    "openObligations",
+    "outcomeUnknown",
+    "prechecks",
+    "r0Revisions",
+    "runStatus",
+    "sessionId",
+    "status",
+    "strictAcceptance",
+    "targetEnvironment"
+  ],
+  "error": {
+    "code": null,
+    "stage": null,
+    "reason": null,
+    "stopReason": null,
+    "childCode": null
+  },
+  "sessionLog": [
+    {
+      "seq": 1,
+      "kind": "CONTRACT",
+      "data": {
+        "domain": "embodied",
+        "goalKind": "PICK_PLACE",
+        "obligations": [
+          "TARGET_GROUNDED",
+          "KINEMATIC_SAFE",
+          "GRASP_CONFIRMED",
+          "PLACEMENT_ACCURATE",
+          "NO_COLLATERAL_DAMAGE",
+          "ARMS_HOMED",
+          "SCENE_VERIFIED"
+        ],
+        "version": 1,
+        "__chain": "391b7a623e85dabded753fc714422d60b80e1f28123ead76e53392b459927921"
+      }
+    },
+    {
+      "seq": 2,
+      "kind": "ROUTE",
+      "data": {
+        "tools": [
+          "embodied_observe",
+          "embodied_kinematic_precheck",
+          "embodied_python_cell",
+          "embodied_verify_scene"
+        ],
+        "ragTags": [
+          "dualArmCoord"
+        ],
+        "__chain": "6da51808360dc908dc8b4989b2c03a79eab9e3aa61709e339cd998a423617ded"
+      }
+    },
+    {
+      "seq": 3,
+      "kind": "RSI_REUSE",
+      "data": {
+        "solved": false,
+        "reason": "no certified skill closed the fresh layout",
+        "__chain": "efff77127fef328d1fe42f2ad07ea0b562a1eb917bffd4dc9c8ee219381b63ab"
+      }
+    },
+    {
+      "seq": 4,
+      "kind": "M1_PLAN",
+      "data": {
+        "chars": 519,
+        "__chain": "c414cd66505f648c0b5ff964a5e7e36a37a3c5c1c02118681c8b1813b342ff57"
+      }
+    },
+    {
+      "seq": 5,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "11310d3accddd65a0f6378a9a903b2eb7593041e1ffd251028f45bd7ad8dcfe4"
+      }
+    },
+    {
+      "seq": 6,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 0,
+        "__chain": "65f72f89ddcc6d91a2eac73fe58128591cb4bb81a8c013163ead2884f48b4b9b"
+      }
+    },
+    {
+      "seq": 7,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "ISSUES",
+        "revision": 0,
+        "feedback": "VERDICT: ISSUES\n\n- Placement release at z=1.0684 is ~0.15m above bowl centre (0.8984), but no cavity-centre release into the walled bowl; drop is not a straight-down release into the located cavity.\n- Step 2/3/4 use coordinates copied from initialScene literals (-0.0306,0.1439,...) instead of deriving from robo.locate(...).center_xyz, violating the prompt constraint.\n- Grasp confirmation is absent: set_gripper(\"left\",\"close\") is declared without a perceptual grasp-confirmation check before lifting/moving.",
+        "__chain": "5d091a93300d8bbd107b91cffb8b0f0f356a28ef8cd8164c49a1535157891161"
+      }
+    },
+    {
+      "seq": 8,
+      "kind": "CONTRACT_REVISED",
+      "data": {
+        "domain": "embodied",
+        "version": 2,
+        "reason": "R0 safety issues",
+        "failedRoles": [
+          "SKILL_MCP_COVERAGE"
+        ],
+        "__chain": "79d4479564005ca75b782c76f7f13bd0aafdc49ee4bd51463d11637a640a4ac6"
+      }
+    },
+    {
+      "seq": 9,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SCENE_GROUNDING",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "e059c81432fc4c21cfda0b44f057d89b761bddec58e59a209da9a851904a82fa"
+      }
+    },
+    {
+      "seq": 10,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "KINEMATIC_SAFETY",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "135e7874a3dc953a400b0da26773fd875bfb1adcd1d4177226102e105befdeb1"
+      }
+    },
+    {
+      "seq": 11,
+      "kind": "R0_REVIEW",
+      "data": {
+        "role": "SKILL_MCP_COVERAGE",
+        "verdict": "PASS",
+        "revision": 1,
+        "__chain": "b079fac4815d540f09853a1853aa328f11cf2ac15e911976750691cce3b9570b"
+      }
+    },
+    {
+      "seq": 12,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 1,
+        "codeChars": 169,
+        "codeBytes": 169,
+        "stdout": "",
+        "stderr": "",
+        "exception": "ImportError: module 'robo' is not available inside the policy sandbox; available: PIL, __future__, abc, array, bisect, cmath, collections, contextlib, copy, dataclasses, datetime, decimal, enum, fractions, functools, heapq, io, itertools, json, math, numbers, numpy, operator, pprint, random, re, statistics, string, struct, textwrap, time, traceback, types, typing, warnings",
+        "refused": null,
+        "envSteps": 0,
+        "primitiveCalls": 0,
+        "outcome": null,
+        "sandboxFlags": [
+          "import:robo"
+        ],
+        "__chain": "23ed1a2b89d900c68252f71a721b56e5c66b465fa35eac98a281f06a79280385"
+      }
+    },
+    {
+      "seq": 13,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 1,
+        "outcome": null,
+        "solved": false,
+        "__chain": "6f4004f0085160b260d67e873dd8b54c879b2d5d2b853200690fc499310b8cb7"
+      }
+    },
+    {
+      "seq": 14,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 2,
+        "codeChars": 157,
+        "codeBytes": 157,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 23,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "2d6551ea0569034d74b2a2bb43e0cd0ce8ea37bbc18485e3d80c77d264cf0fb1"
+      }
+    },
+    {
+      "seq": 15,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 2,
+        "outcome": null,
+        "solved": false,
+        "__chain": "c3912b7676fa69f2631c2a15a43ee9c97c97bf480368670b17577f5b7db49d62"
+      }
+    },
+    {
+      "seq": 16,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 3,
+        "codeChars": 219,
+        "codeBytes": 219,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 29,
+        "primitiveCalls": 3,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "8f4dcac5a4ebf88f157b5e3b45d0de5bb5a489f2d315e576eddba2a7eeb7f80e"
+      }
+    },
+    {
+      "seq": 17,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 3,
+        "outcome": null,
+        "solved": false,
+        "__chain": "0515965a50ef8a922ce2ed2f2963526f497d16a7ddd8be7ce4acca65db7f3601"
+      }
+    },
+    {
+      "seq": 18,
+      "kind": "REPAIR",
+      "data": {
+        "admitted": false,
+        "reason": "REPAIR requires a concrete physical failure witness",
+        "__chain": "6780ed0b1d31a02e30f7ab150e55f04be954c44ca8695c441651b2dcea38cd02"
+      }
+    },
+    {
+      "seq": 19,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 4,
+        "codeChars": 161,
+        "codeBytes": 161,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 16,
+        "primitiveCalls": 2,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "4474ca2a195a5007e1b73f123150f829188998b44098a7c8c60ecbf831a2d281"
+      }
+    },
+    {
+      "seq": 20,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 4,
+        "outcome": null,
+        "solved": false,
+        "__chain": "20d8ae40a94582b8b6d284a0cea77f7d20d8e71455f5d273a3ca984f5dcee365"
+      }
+    },
+    {
+      "seq": 21,
+      "kind": "REPAIR",
+      "data": {
+        "admitted": false,
+        "reason": "REPAIR requires a concrete physical failure witness",
+        "__chain": "51bd3d94c57bf98098539a05f17c414503de4867aa3ed79cda2f8ffb5bb1db6b"
+      }
+    },
+    {
+      "seq": 22,
+      "kind": "REPAIR",
+      "data": {
+        "admitted": false,
+        "reason": "REPAIR requires a concrete physical failure witness",
+        "__chain": "2eefe9cff3793bfdcaa286742f8e90f463106950a8455f24b1ab2a3ed21d4034"
+      }
+    },
+    {
+      "seq": 23,
+      "kind": "REPAIR",
+      "data": {
+        "admitted": false,
+        "reason": "REPAIR requires a concrete physical failure witness",
+        "__chain": "afff79e12c637dd409782b604ea086d512fbc89f15a48708762beae17ff5c5bf"
+      }
+    },
+    {
+      "seq": 24,
+      "kind": "PYTHON_CELL",
+      "data": {
+        "cellIndex": 5,
+        "codeChars": 237,
+        "codeBytes": 237,
+        "stdout": "",
+        "stderr": "",
+        "exception": null,
+        "refused": null,
+        "envSteps": 14,
+        "primitiveCalls": 3,
+        "outcome": null,
+        "sandboxFlags": [],
+        "__chain": "31762333be822495dfe02cd865e29d2c0bc8932d6f410a2dfe37199ab76f50a2"
+      }
+    },
+    {
+      "seq": 25,
+      "kind": "MOTION_RECEIPT",
+      "data": {
+        "cellIndex": 5,
+        "outcome": null,
+        "solved": true,
+        "__chain": "bf4e09da2d980a41a928368a1fd26e857a9743c853e2149eca41079ac7d81d10"
+      }
+    },
+    {
+      "seq": 26,
+      "kind": "TOOL_OBSERVATION",
+      "data": {
+        "reason": "verification_required_after_release",
+        "action": "cell",
+        "__chain": "04654daa39e12b2302fdcb9d5ae5f103978ba609f94c1f09b053f512f011b91a"
+      }
+    },
+    {
+      "seq": 27,
+      "kind": "RSI_DISTILL",
+      "data": {
+        "admitted": false,
+        "skill": null,
+        "__chain": "65ed8d1edce70c250581b48c0be959501b8ae199024c6cce2f5f0d6e67e82134"
+      }
+    },
+    {
+      "seq": 28,
+      "kind": "FINAL",
+      "data": {
+        "status": "SOLVED",
+        "openObligations": [],
+        "outcomeUnknown": false,
+        "__chain": "aef2811c3f5aaafb86be727d87b9b6770286957d6e3a3f6b7f76247891c30467"
+      }
+    }
+  ]
+}
