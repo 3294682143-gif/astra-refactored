@@ -1,10 +1,10 @@
-# 天轭·智果具身（Zygos-Embodied on AgentArts）
+# 智构（Zygote on AgentArts）
 
 **第十一届华为 ICT 大赛中国创新赛 · 赛题 2《基于华为云 AgentArts 智能体开发平台的 Agent 设计和应用》参赛作品（分支：`feat/embodied-agentarts-v1`）**
 
 **Python 外层彻底解耦与安全裁决 · TypeScript 唯一共享治理核跨领域复用 · PyRUA-Lean 代码化原子执行 · 华为云 AgentArts 全栈闭环**
 
-> **开源团队**：湖北工业大学 · 天轭（Zygos）团队（传承 `origin/main` 96 分数学推理底座，**原 5,281 行数学主循环与 JSON-RPC v1.4 协议零改动**）
+> **开源团队与项目谱系**：湖北工业大学 · 天轭（Zygos）团队 ｜ 具身分支项目名 **智构（Zygote）**（承袭 `origin/main` 天轭 96 分数学推理双核底座，**原 5,281 行数学主循环与 JSON-RPC v1.4 协议零改动**）
 > **官方统一入口**：[`user_agent.py`](user_agent.py) 暴露 `ReasoningAgent(client=..., engine="ts", domain="embodied", backend="mujoco|libero|cpu").solve(problem, metadata)`
 > **诚实性红线声明**：
 > - **数学域**：严格锁定 `candidate_verified=false`、`strictAcceptance=NOT_PERFORMED`，仅交付经受控算子与审查门禁筛选的机器候选解；
@@ -16,9 +16,9 @@
 
 ## 一、痛点剖析与破题思路
 
-面向工业柔性精密装配、智能实验室器皿转运与数理-物理复合操作等高安全阈值场景，大模型具身智能体普遍存在“推理成本失控、物理越界漏项、平台工具割裂”三大落地难题。我们将自研 **天轭（Zygos）双核可信治理引擎**、北大 **PyRUA-Lean 代码化具身执行范式** 与 **华为云 AgentArts 企业级平台能力** 深度融合：
+面向工业柔性精密装配、智能实验室器皿转运与数理-物理复合操作等高安全阈值场景，大模型具身智能体普遍存在“推理成本失控、物理越界漏项、平台工具割裂”三大落地难题。我们将自研 **天轭（Zygos）双核可信治理引擎**、北大 **PyRUA-Lean 代码化具身执行范式** 与 **华为云 AgentArts 企业级平台能力** 深度融合，打造具身智能项目 **智构（Zygote）**：
 
-| 核心痛点 | 传统方案典型失效 | 天轭·智果具身破题机制 |
+| 核心痛点 | 传统方案典型失效 | 智构（Zygote）破题机制 |
 | :--- | :--- | :--- |
 | **时延与 Token 爆炸** | 一步一调大模型 Tool-Calling，每步回传多视角大图，长程任务预算迅速耗尽、上下文溢出。 | **PyRUA-Lean 原子 Python Cell + 按需视觉**：模型生成原子级受控 Python 代码在沙箱内组合 `robo` 原语执行，仅异常/歧义时按需 `show()` 回图；思考模式精确可控，单轮推理压至 **0.7–1.7s**。 |
 | **幻觉误报与安全漏项** | 纯 VLA/VLM 在半空松夹、撞桌或漏掉最终复位（`home`）时口头宣称“已完成”；重试易引发二次撞击。 | **TS 共享治理核 + 四级物理证据 + 六条工程红线**：M1 编译 7 项物理义务 DAG → R0 三方独立安全会审 → `childDefects` 单调修复真拦截 → 超时即锁存 `OUTCOME_UNKNOWN` 严禁重放。 |
@@ -32,7 +32,7 @@
 
 本分支遵循 `origin/main` 经受百题验证的四层“运动员—裁判员”物理隔离设计，在 `packages/*` 抽取/参数化了域无关的 `AgentSession`、`CoreEffectGate`、`CoreR0PanelSession`、`CoreMonotonicRepairGate` 四大共享内核原语，使具身领域经 `EmbodiedDomainPlugin` 与 [`embodied-loop.ts`](apps/stdio-runtime/src/embodied-loop.ts) 跑在同一颗 TS 治理核上，并经 `embodied.math_asset` 在同一控制面调用原数学精确算子：
 
-![天轭·智果具身四层双核架构与 5-Agent 协同全景图](docs/embodied/assets/dual_kernel_embodied_arch.png)
+![智构（Zygote）四层双核架构与 5-Agent 协同全景图](docs/embodied/assets/dual_kernel_embodied_arch.png)
 
 ### 2.2 AgentArts Studio 5-Agent 协同与双核交互流
 
@@ -152,8 +152,8 @@ flowchart LR
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | `Baseline-ToolCalling` | 0/3 (`WITHHELD`) | 25.0 | 24.0 | 0 | 一步一调 + 全图回传导致预算耗尽 |
 | `Ablation-NoDAG` | 3/3* | 8.0 | 0.0 | **3/3 漏复位** | 缺少 M1 义务 DAG 约束导致遗漏归位安全项 |
-| `Zygos-Embodied-Full` | **3/3 (`SOLVED`)** | **9.0（降 64%）** | **0.0（按需）** | **0/3 零漏项** | 代码化 Cell + 义务 DAG 兼顾效率与安全零漏项 |
-| `Zygos-RSI-Distilled` | **3/3 (`SOLVED`)** | **3.0（2/3 零调用）** | **0.0** | **0/3 零漏项** | 已认证技能直接跳过规划器毫秒级复用 |
+| **智构完整版**（`Zygos-Embodied-Full`） | **3/3 (`SOLVED`)** | **9.0（降 64%）** | **0.0（按需）** | **0/3 零漏项** | 代码化 Cell + 义务 DAG 兼顾效率与安全零漏项 |
+| **智构蒸馏版**（`Zygos-RSI-Distilled`） | **3/3 (`SOLVED`)** | **3.0（2/3 零调用）** | **0.0** | **0/3 零漏项** | 已认证技能直接跳过规划器毫秒级复用 |
 
 ### 5.3 工程质量与自动化测试门禁（Commit `76a0570` 实测）
 
@@ -236,4 +236,4 @@ python -m uvicorn python.astra_web.app:app --port 8000
 git -C ../RPent apply ../astra-refactored/third_party/patches/rpent-libero-render-profiles.patch
 ```
 
-Zygos 双核分权隔离治理、TS 共享原语（M1/R0/R-5 门禁/SHA-256 哈希链）、双层隔离沙箱、AST 参数化零调用 RSI 蒸馏及与华为云 AgentArts 的工程化融合均为本团队自研实现。
+天轭（Zygos）双核分权隔离治理、智构（Zygote）具身控制扩展、TS 共享原语（M1/R0/R-5 门禁/SHA-256 哈希链）、双层隔离沙箱、AST 参数化零调用 RSI 蒸馏及与华为云 AgentArts 的工程化融合均为本团队自研实现。
